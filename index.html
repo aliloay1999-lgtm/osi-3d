@@ -1,0 +1,2233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>OSI & TCP/IP 3D Interactive Network Lab — Ali Al-Jubouri | Al-Nisour University</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Three.js r128 & OrbitControls -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+  <!-- Google Fonts -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #070d19;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      color: #f1f5f9;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    .font-mono-code { font-family: 'JetBrains Mono', monospace; }
+
+    /* Fullscreen 3D WebGL Canvas */
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+      touch-action: none;
+    }
+
+    /* Glassmorphism Panels */
+    .glass-panel {
+      background: rgba(10, 17, 34, 0.84);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(56, 189, 248, 0.25);
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    }
+
+    /* iPhone / Notched Screen Safe Areas */
+    .safe-top { padding-top: max(0.5rem, env(safe-area-inset-top)); }
+    .safe-bottom { padding-bottom: max(0.65rem, env(safe-area-inset-bottom)); }
+
+    /* Scrollbar Helpers */
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .hud-scroll::-webkit-scrollbar { width: 5px; height: 5px; }
+    .hud-scroll::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.45); border-radius: 8px; }
+    .hud-scroll::-webkit-scrollbar-thumb { background: rgba(56, 189, 248, 0.45); border-radius: 8px; }
+
+    /* Responsive Control Drawer & Inspector */
+    #control-drawer {
+      position: fixed;
+      z-index: 35;
+      transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease;
+    }
+
+    /* Mobile & Portrait Tablets (<= 900px) */
+    @media (max-width: 900px) {
+      #control-drawer {
+        left: 0.5rem;
+        right: 0.5rem;
+        bottom: max(0.5rem, env(safe-area-inset-bottom));
+        max-height: 78vh;
+        border-radius: 1.25rem;
+        transform: translateY(115%);
+        opacity: 0;
+        pointer-events: none;
+      }
+      #control-drawer.drawer-open {
+        transform: translateY(0);
+        opacity: 1;
+        pointer-events: auto;
+      }
+      #desktop-collapse-btn { display: none; }
+      #mobile-action-bar { display: flex; }
+
+      #inspector-card {
+        left: 0.5rem;
+        right: 0.5rem;
+        bottom: max(0.5rem, env(safe-area-inset-bottom));
+        top: auto;
+        width: auto;
+        max-height: 70vh;
+      }
+    }
+
+    /* Desktop & Landscape Tablets (>= 901px) */
+    @media (min-width: 901px) {
+      #control-drawer {
+        top: 6.4rem;
+        left: 1rem;
+        bottom: auto;
+        width: 330px;
+        max-height: calc(100vh - 7.4rem);
+        border-radius: 1.15rem;
+        transform: translateX(0);
+        opacity: 1;
+        pointer-events: auto;
+      }
+      #control-drawer.desktop-collapsed {
+        transform: translateX(-360px);
+        opacity: 0;
+        pointer-events: none;
+      }
+      #mobile-action-bar { display: none; }
+      #drawer-close-mobile { display: none; }
+
+      #inspector-card {
+        top: 6.4rem;
+        right: 1rem;
+        bottom: auto;
+        left: auto;
+        width: 320px;
+        max-height: calc(100vh - 7.4rem);
+      }
+    }
+
+    /* Animations */
+    @keyframes pulseGlow {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(0.88); }
+    }
+    .live-dot { animation: pulseGlow 1.4s infinite ease-in-out; }
+
+    @keyframes floatToast {
+      0% { opacity: 0; transform: translate(-50%, 8px) scale(0.95); }
+      12% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+      88% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+      100% { opacity: 0; transform: translate(-50%, -6px) scale(0.96); }
+    }
+    .toast-active { animation: floatToast 2.6s ease forwards; }
+  </style>
+</head>
+<body>
+
+  <!-- 3D WebGL Viewport -->
+  <div id="canvas-container"></div>
+
+  <!-- Top Header + Camera Presets Bar -->
+  <header class="fixed top-0 left-0 right-0 z-20 pointer-events-none safe-top px-2 sm:px-4 flex flex-col gap-1.5">
+    <!-- Row 1: Compact ~48px Header -->
+    <div class="glass-panel pointer-events-auto rounded-2xl px-3 py-1.5 min-h-[48px] flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2 min-w-0">
+        <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-cyan-500 to-blue-600 flex items-center justify-center shadow-md shadow-cyan-500/30 shrink-0">
+          <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 12l8-4.5M12 12v9M12 12L4 7.5" />
+          </svg>
+        </div>
+        <div class="min-w-0">
+          <h1 class="text-xs sm:text-sm md:text-base font-extrabold tracking-tight text-white truncate leading-tight">
+            <span class="text-cyan-400">OSI & TCP/IP</span> 3D Interactive Network Lab
+          </h1>
+          <p class="text-[10px] sm:text-xs text-slate-300 truncate leading-tight">
+            Ali Luay Hazim Al-Jubouri • Al-Nisour University (Cybersecurity) • <span class="text-cyan-300">Sup: M.Sc. IT Ahmed Khamees</span>
+          </p>
+        </div>
+      </div>
+
+      <!-- Desktop Sidebar Toggle -->
+      <button id="desktop-collapse-btn" onclick="toggleDesktopDrawer()"
+        class="shrink-0 px-2.5 py-1.5 rounded-xl bg-slate-800/85 hover:bg-slate-700 text-cyan-300 border border-cyan-500/30 text-xs font-semibold transition">
+        ☰ Lab Panel
+      </button>
+    </div>
+
+    <!-- Row 2: Horizontally Scrollable Camera Presets + Compare -->
+    <div class="pointer-events-auto flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+      <button onclick="setCameraPreset('overview', this)" class="cam-pill shrink-0 px-3 py-1 rounded-full text-[11px] font-bold bg-cyan-500/25 text-cyan-200 border border-cyan-400/50 shadow-sm transition">
+        Overview
+      </button>
+      <button onclick="setCameraPreset('client', this)" class="cam-pill shrink-0 px-3 py-1 rounded-full text-[11px] font-semibold glass-panel text-slate-200 hover:text-white transition">
+        Client
+      </button>
+      <button onclick="setCameraPreset('core', this)" class="cam-pill shrink-0 px-3 py-1 rounded-full text-[11px] font-semibold glass-panel text-slate-200 hover:text-white transition">
+        Core / Attacker
+      </button>
+      <button onclick="setCameraPreset('server', this)" class="cam-pill shrink-0 px-3 py-1 rounded-full text-[11px] font-semibold glass-panel text-slate-200 hover:text-white transition">
+        Server / DNS
+      </button>
+      <button id="btn-autorotate" onclick="toggleAutoRotate()" class="shrink-0 px-3 py-1 rounded-full text-[11px] font-semibold glass-panel text-amber-300 hover:text-amber-200 transition">
+        ⟳ Auto-Rotate
+      </button>
+      <button onclick="openCompareModal()" class="shrink-0 px-3 py-1 rounded-full text-[11px] font-bold bg-gradient-to-r from-indigo-600 to-blue-600 text-white shadow-sm hover:brightness-110 transition">
+        📊 Compare
+      </button>
+    </div>
+  </header>
+
+  <!-- Floating 3D Event Toast -->
+  <div id="event-toast" class="fixed top-[106px] sm:top-[108px] left-1/2 -translate-x-1/2 z-30 pointer-events-none hidden">
+    <div class="glass-panel rounded-full px-3.5 py-1.5 border border-cyan-400/50 flex items-center gap-2 shadow-xl max-w-[92vw]">
+      <span id="toast-dot" class="w-2 h-2 rounded-full bg-cyan-400 live-dot shrink-0"></span>
+      <span id="toast-text" class="text-[11px] sm:text-xs font-bold tracking-wide text-white truncate">L2 MAC Forwarding</span>
+    </div>
+  </div>
+
+  <!-- Mobile Backdrop for Bottom Sheet -->
+  <div id="drawer-backdrop" onclick="closeMobileDrawer()" class="fixed inset-0 z-30 bg-black/50 backdrop-blur-[2px] hidden"></div>
+
+  <!-- MOBILE FLOATING ACTION BAR (Visible <= 900px, leaves 80%+ 3D scene open) -->
+  <div id="mobile-action-bar" class="fixed bottom-0 left-0 right-0 z-20 px-2.5 safe-bottom pointer-events-none justify-center">
+    <div class="glass-panel pointer-events-auto w-full max-w-md rounded-2xl px-2.5 py-2 flex items-center justify-between gap-2">
+      <!-- Live 1-Line Status -->
+      <div class="flex items-center gap-1.5 min-w-0 flex-1 bg-slate-950/80 border border-slate-700/70 rounded-xl px-2.5 py-1.5">
+        <span id="mob-status-dot" class="w-2 h-2 rounded-full bg-cyan-400 shrink-0 live-dot"></span>
+        <span id="mob-status-text" class="text-[11px] font-semibold text-cyan-200 truncate">Ready: 5 Labs</span>
+      </div>
+
+      <!-- Quick Primary Action for Active Mode -->
+      <button id="mob-quick-btn" onclick="quickLaunchActiveMode()"
+        class="shrink-0 px-3 py-2 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 active:scale-95 text-white text-xs font-bold shadow-lg shadow-cyan-500/25 flex items-center gap-1 transition">
+        <span>▶</span> Send Packet
+      </button>
+
+      <!-- Open Full 5-Mode Drawer -->
+      <button onclick="openMobileDrawer()"
+        class="shrink-0 px-2.5 py-2 rounded-xl bg-slate-800/95 hover:bg-slate-700 active:scale-95 border border-slate-600/80 text-slate-100 text-xs font-semibold flex items-center gap-1 transition">
+        <span>⚙</span> Lab Modes
+      </button>
+    </div>
+  </div>
+
+  <!-- MAIN 5-MODE CONTROL DRAWER -->
+  <aside id="control-drawer" class="glass-panel p-3.5 overflow-y-auto hud-scroll">
+    <!-- Mobile Drawer Header -->
+    <div id="drawer-close-mobile" class="flex items-center justify-between mb-2.5 pb-2 border-b border-slate-700/70">
+      <div class="flex items-center gap-2">
+        <span class="w-2 h-2 rounded-full bg-cyan-400"></span>
+        <span class="text-xs font-extrabold uppercase tracking-wider text-cyan-300">5 Interactive 3D Labs</span>
+      </div>
+      <button onclick="closeMobileDrawer()" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center text-xs font-bold">✕</button>
+    </div>
+
+    <!-- 5 Mode Tabs (Clean Compact Grid) -->
+    <div class="grid grid-cols-5 gap-1 mb-3 bg-slate-900/85 p-1 rounded-xl border border-slate-700/60">
+      <button id="tab-1" onclick="switchMode(1)" title="Encapsulation & MAC Rewrite" class="mode-tab py-1.5 px-1 rounded-lg text-[10px] font-bold bg-gradient-to-r from-cyan-600 to-blue-600 text-white shadow transition">
+        1.Encap
+      </button>
+      <button id="tab-2" onclick="switchMode(2)" title="MTU Fragmentation & Bytes" class="mode-tab py-1.5 px-1 rounded-lg text-[10px] font-bold text-slate-300 hover:text-white transition">
+        2.MTU
+      </button>
+      <button id="tab-3" onclick="switchMode(3)" title="TCP Handshake & SYN Flood" class="mode-tab py-1.5 px-1 rounded-lg text-[10px] font-bold text-slate-300 hover:text-white transition">
+        3.TCP
+      </button>
+      <button id="tab-4" onclick="switchMode(4)" title="ARP Spoofing & DAI" class="mode-tab py-1.5 px-1 rounded-lg text-[10px] font-bold text-slate-300 hover:text-white transition">
+        4.ARP
+      </button>
+      <button id="tab-5" onclick="switchMode(5)" title="Campus Outage CLI Lab" class="mode-tab py-1.5 px-1 rounded-lg text-[10px] font-bold text-slate-300 hover:text-white transition">
+        5.CLI
+      </button>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- MODE 1: ENCAPSULATION & HOP-BY-HOP MAC REWRITE            -->
+    <!-- ========================================================= -->
+    <div id="panel-mode-1" class="mode-panel space-y-2.5">
+      <div class="flex items-center justify-between">
+        <span class="text-[11px] font-extrabold text-cyan-300">Mode 1: Encapsulation & MAC Rewrite</span>
+        <span class="text-[9px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">Sec 2–4</span>
+      </div>
+      <div>
+        <label class="block text-[10px] font-semibold text-slate-400 uppercase mb-1">Application Message</label>
+        <input id="msg-input" type="text" value="GET /university-portal HTTP/1.1"
+          class="w-full bg-slate-950/90 border border-slate-700 focus:border-cyan-400 rounded-xl px-2.5 py-1.5 text-xs text-white font-mono-code outline-none transition" />
+      </div>
+
+      <div class="grid grid-cols-2 gap-2">
+        <div>
+          <label class="block text-[10px] font-semibold text-slate-400 mb-1">Protocol</label>
+          <select id="proto-select" onchange="updateByteDissectorUI()" class="w-full bg-slate-950/90 border border-slate-700 rounded-xl px-2 py-1.5 text-xs text-white outline-none">
+            <option value="TCP">TCP (HTTPS :443)</option>
+            <option value="UDP">UDP (DNS :53)</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-[10px] font-semibold text-slate-400 mb-1">Speed: <span id="speed-val" class="text-cyan-400">1.0x</span></label>
+          <input id="speed-slider" type="range" min="0.5" max="2.5" step="0.25" value="1.0"
+            oninput="updateSpeed(this.value)"
+            class="w-full accent-cyan-400 mt-1.5 cursor-pointer" />
+        </div>
+      </div>
+
+      <div class="flex gap-2">
+        <button onclick="startEncapsulationSim(true)"
+          class="flex-1 py-2.5 px-3 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:brightness-110 active:scale-[0.98] text-white text-xs font-bold shadow-lg shadow-cyan-500/25 transition">
+          ▶ Send 3D Packet
+        </button>
+        <button onclick="resetAllSimulations()"
+          class="py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold transition">
+          Reset
+        </button>
+      </div>
+
+      <!-- Live Telemetry -->
+      <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-2.5 space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[10px] font-bold uppercase text-slate-400">Live Telemetry</span>
+          <span id="hud-pdu" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">PDU: Standby</span>
+        </div>
+        <div class="text-xs font-semibold text-white leading-snug" id="hud-layer">Tap "Send 3D Packet" or tap any 3D object</div>
+        <div id="hud-headers" class="flex flex-wrap gap-1"></div>
+        <div id="hud-hop-box" class="hidden text-[10px] bg-blue-950/60 border border-blue-500/40 rounded-lg p-1.5 text-blue-200 leading-snug">
+          <strong class="text-cyan-300">Router L2/L3 Rewrite:</strong><br>
+          L2 MAC: <span class="text-amber-300 font-mono-code">AA:BB:11 → R1</span> ⇒ <span class="text-emerald-300 font-mono-code">R2 → CC:DD:99</span><br>
+          L3 IP: <span class="text-white font-mono-code">192.168.1.10 → 93.184.216.34</span> (Unchanged!)
+        </div>
+        <div id="hud-bits" class="font-mono-code text-[10px] text-emerald-400 bg-black/60 rounded-lg p-1.5 break-all border border-slate-800/80">
+          01000111 01000101 01010100 00100000 00101111 ...
+        </div>
+      </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- MODE 2: MTU FRAGMENTATION & BYTE DISSECTOR                -->
+    <!-- ========================================================= -->
+    <div id="panel-mode-2" class="mode-panel hidden space-y-2.5">
+      <div class="flex items-center justify-between">
+        <span class="text-[11px] font-extrabold text-amber-300">Mode 2: MTU Fragmentation & Bytes</span>
+        <span class="text-[9px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">Sec 4</span>
+      </div>
+
+      <!-- Interactive Visual Byte Dissector Bar -->
+      <div class="bg-slate-950/85 border border-slate-800 rounded-xl p-2.5 space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="text-[10px] font-bold text-slate-300 uppercase">Ethernet Frame Byte Dissector</span>
+          <div class="flex gap-1">
+            <button id="byte-tcp-btn" onclick="setByteProto('TCP')" class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-600 text-white">TCP (20B)</button>
+            <button id="byte-udp-btn" onclick="setByteProto('UDP')" class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-800 text-slate-300">UDP (8B)</button>
+          </div>
+        </div>
+        <!-- Color-coded byte bar -->
+        <div class="flex w-full rounded-lg overflow-hidden text-[9px] font-bold text-center text-white shadow">
+          <div class="bg-slate-600 py-1.5 px-1" style="width:16%" title="Ethernet Header: 14 Bytes">Eth<br>14B</div>
+          <div class="bg-blue-600 py-1.5 px-1" style="width:20%" title="IPv4 Header: 20 Bytes">IPv4<br>20B</div>
+          <div id="byte-l4-seg" class="bg-amber-600 py-1.5 px-1" style="width:20%" title="TCP Header: 20 Bytes">TCP<br>20B</div>
+          <div id="byte-pay-seg" class="bg-teal-600 py-1.5 px-1" style="width:34%" title="Application Payload (MSS)">Payload<br>1460B</div>
+          <div class="bg-indigo-600 py-1.5 px-1" style="width:10%" title="FCS/CRC Trailer: 4 Bytes">FCS<br>4B</div>
+        </div>
+        <div id="byte-summary" class="text-[10px] text-slate-300 font-mono-code">
+          MTU = 1500B | IP(20) + TCP(20) + MSS(1460) = 1500B
+        </div>
+      </div>
+
+      <button onclick="startFragmentationSim(true)"
+        class="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:brightness-110 active:scale-[0.98] text-white text-xs font-bold shadow-lg shadow-amber-500/25 transition">
+        ▶ Send 3000B Packet (MTU 1500B)
+      </button>
+
+      <div id="frag-telemetry" class="bg-slate-950/80 border border-slate-800 rounded-xl p-2.5 space-y-1.5 text-[10px] font-mono-code text-slate-300">
+        <div class="text-amber-300 font-sans font-bold text-[11px]">IPv4 Fragmentation Telemetry:</div>
+        <div id="frag-row-1" class="opacity-45">• Frag 1: 1480B | MF=1 | Offset=0</div>
+        <div id="frag-row-2" class="opacity-45">• Frag 2: 1480B | MF=1 | Offset=185</div>
+        <div id="frag-row-3" class="opacity-45">• Frag 3:   40B | MF=0 | Offset=370</div>
+        <div id="frag-status" class="pt-1 border-t border-slate-800 font-sans text-slate-200">
+          Watch the 3000B cube split into 3 fragments at the Router and reassemble at the Server.
+        </div>
+      </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- MODE 3: TCP 3-WAY HANDSHAKE & SYN FLOOD DEFENSE           -->
+    <!-- ========================================================= -->
+    <div id="panel-mode-3" class="mode-panel hidden space-y-2.5">
+      <div class="flex items-center justify-between">
+        <span class="text-[11px] font-extrabold text-blue-300">Mode 3: TCP Handshake & SYN Flood</span>
+        <span class="text-[9px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">Sec 5 & 7.1</span>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2">
+        <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-2 text-center">
+          <div class="text-[10px] text-slate-400">Client (192.168.1.10)</div>
+          <div id="tcp-client-state" class="mt-1 text-[10px] font-mono-code font-bold text-slate-300 bg-slate-800 rounded-lg py-1">CLOSED</div>
+        </div>
+        <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-2 text-center">
+          <div class="text-[10px] text-slate-400">Server (93.184.216.34)</div>
+          <div id="tcp-server-state" class="mt-1 text-[10px] font-mono-code font-bold text-cyan-300 bg-slate-800 rounded-lg py-1">LISTEN</div>
+        </div>
+      </div>
+
+      <button onclick="runTcpHandshake(true)"
+        class="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-500 hover:brightness-110 active:scale-[0.98] text-white text-xs font-bold shadow-lg shadow-blue-500/25 transition">
+        ▶ Run 3-Way Handshake
+      </button>
+
+      <div class="grid grid-cols-2 gap-2">
+        <button onclick="startSynFlood(true)"
+          class="py-2.5 px-2 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 hover:brightness-110 active:scale-[0.98] text-white text-[11px] font-bold shadow-lg shadow-red-600/25 transition">
+          ⚠ Simulate SYN Flood
+        </button>
+        <button onclick="enableSynCookies(true)"
+          class="py-2.5 px-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 hover:brightness-110 active:scale-[0.98] text-white text-[11px] font-bold shadow-lg shadow-emerald-600/25 transition">
+          🛡 Enable SYN Cookies
+        </button>
+      </div>
+
+      <button onclick="resetAllSimulations()"
+        class="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold transition">
+        Stop & Reset
+      </button>
+
+      <div id="tcp-log" class="text-[11px] text-slate-200 bg-slate-950/80 border-l-2 border-blue-400 rounded-lg p-2.5 leading-relaxed">
+        Ready. Animate RFC 9293 TCP 3-Way Handshake or test Layer-4 SYN Flood vs. SYN Cookies shield.
+      </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- MODE 4: L2 ARP SPOOFING (MITM) & DAI DEFENSE              -->
+    <!-- ========================================================= -->
+    <div id="panel-mode-4" class="mode-panel hidden space-y-2.5">
+      <div class="flex items-center justify-between">
+        <span class="text-[11px] font-extrabold text-red-400">Mode 4: ARP Spoofing (MITM) & DAI</span>
+        <span class="text-[9px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">Sec 7</span>
+      </div>
+
+      <p class="text-[11px] text-slate-300 leading-relaxed">
+        Watch the Red Attacker poison the LAN ARP cache so Client traffic visibly <strong class="text-red-400">diverts through the Attacker Laptop</strong> before reaching the Router, then neutralize it with <strong class="text-cyan-300">Dynamic ARP Inspection (DAI)</strong>.
+      </p>
+
+      <button onclick="startArpSpoofing(true)"
+        class="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-red-600 to-amber-600 hover:brightness-110 active:scale-[0.98] text-white text-xs font-bold shadow-lg shadow-red-600/25 transition">
+        ⚠ Launch ARP Spoofing (MITM)
+      </button>
+
+      <button onclick="enableDaiDefense(true)"
+        class="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-cyan-600 to-emerald-600 hover:brightness-110 active:scale-[0.98] text-white text-xs font-bold shadow-lg shadow-cyan-500/25 transition">
+        🛡 Enable DAI & Port Security
+      </button>
+
+      <button onclick="resetAllSimulations()"
+        class="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold transition">
+        Reset LAN State
+      </button>
+
+      <div id="arp-log" class="text-[11px] text-slate-200 bg-slate-950/80 border-l-2 border-red-400 rounded-lg p-2.5 leading-relaxed">
+        <strong>LAN Status:</strong> Normal switching. Launch ARP Spoofing to visualize Layer-2 Man-in-the-Middle interception.
+      </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- MODE 5: CAMPUS OUTAGE TROUBLESHOOTING LAB (CLI)           -->
+    <!-- ========================================================= -->
+    <div id="panel-mode-5" class="mode-panel hidden space-y-2">
+      <div class="flex items-center justify-between">
+        <span class="text-[11px] font-extrabold text-emerald-300">Mode 5: Campus Outage CLI Lab</span>
+        <span class="text-[9px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">Sec 8</span>
+      </div>
+
+      <div id="outage-banner" class="bg-red-950/60 border border-red-500/50 rounded-xl px-2.5 py-1.5 text-[11px] text-red-200 font-semibold flex items-center justify-between">
+        <span>⚠ Incident: portal.university.edu timeout</span>
+        <button onclick="initOutageScenario()" class="text-[10px] underline text-red-300">Restart</button>
+      </div>
+
+      <div class="space-y-1.5">
+        <button id="cli-btn-1" onclick="runCliStep(1, true)" class="w-full text-left px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-semibold text-slate-100 flex items-center justify-between transition">
+          <span>1. L1: Check Cable LEDs</span><span id="cli-st-1" class="text-[10px] text-slate-400">Run ▶</span>
+        </button>
+        <button id="cli-btn-2" onclick="runCliStep(2, true)" class="w-full text-left px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-semibold text-slate-100 flex items-center justify-between transition">
+          <span>2. L2: <code class="text-cyan-300">arp -a</code></span><span id="cli-st-2" class="text-[10px] text-slate-400">Run ▶</span>
+        </button>
+        <button id="cli-btn-3" onclick="runCliStep(3, true)" class="w-full text-left px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-semibold text-slate-100 flex items-center justify-between transition">
+          <span>3. L3: <code class="text-cyan-300">ping 8.8.8.8</code></span><span id="cli-st-3" class="text-[10px] text-slate-400">Run ▶</span>
+        </button>
+        <button id="cli-btn-4" onclick="runCliStep(4, true)" class="w-full text-left px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-semibold text-slate-100 flex items-center justify-between transition">
+          <span>4. L7: <code class="text-amber-300">nslookup portal.university.edu</code></span><span id="cli-st-4" class="text-[10px] text-slate-400">Run ▶</span>
+        </button>
+        <button id="cli-btn-5" onclick="runCliStep(5, true)" class="w-full text-left px-2.5 py-2 rounded-lg bg-gradient-to-r from-emerald-600 to-teal-600 hover:brightness-110 text-[11px] font-bold text-white flex items-center justify-between shadow transition">
+          <span>5. Fix: Set DNS Server to 8.8.8.8</span><span id="cli-st-5" class="text-[10px] text-emerald-100">Apply 🛡</span>
+        </button>
+      </div>
+
+      <!-- Mini Terminal Output -->
+      <div id="cli-terminal" class="font-mono-code text-[10px] bg-black/80 border border-slate-700/80 rounded-xl p-2 h-24 overflow-y-auto hud-scroll text-emerald-400 leading-relaxed">
+        <div>C:\Users\Ali> # Campus Lab Outage Active</div>
+        <div class="text-red-400">ERR_CONNECTION_TIMED_OUT: portal.university.edu</div>
+        <div class="text-slate-400">Run diagnostic steps 1 → 5 above...</div>
+      </div>
+    </div>
+
+    <div class="mt-3 pt-2 border-t border-slate-800 flex items-center justify-between text-[10px] text-slate-400">
+      <span>💡 Click/Tap any 3D node or layer</span>
+      <span class="text-cyan-400 font-semibold">Orbit • Pinch Zoom</span>
+    </div>
+  </aside>
+
+  <!-- Interactive Click-to-Inspect Card -->
+  <aside id="inspector-card" class="fixed z-40 overflow-y-auto hud-scroll glass-panel rounded-2xl p-4 hidden">
+    <div class="flex items-start justify-between gap-2 mb-2">
+      <div>
+        <span id="insp-badge" class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">Layer 3</span>
+        <h3 id="insp-title" class="text-sm font-extrabold text-white mt-1">Layer 3 Router</h3>
+      </div>
+      <button onclick="closeInspector()" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center text-xs font-bold shrink-0">✕</button>
+    </div>
+    <p id="insp-role" class="text-xs text-slate-300 leading-relaxed mb-3"></p>
+    <div class="space-y-2 text-xs">
+      <div class="bg-slate-950/75 border border-slate-800 rounded-xl p-2.5">
+        <div class="text-[10px] font-bold uppercase text-cyan-400 mb-0.5">PDU & Addressing</div>
+        <div id="insp-pdu-addr" class="text-slate-200"></div>
+      </div>
+      <div class="bg-slate-950/75 border border-slate-800 rounded-xl p-2.5">
+        <div class="text-[10px] font-bold uppercase text-blue-400 mb-0.5">Protocols & Hardware</div>
+        <div id="insp-proto" class="text-slate-200"></div>
+      </div>
+      <div class="bg-red-950/35 border border-red-500/30 rounded-xl p-2.5">
+        <div class="text-[10px] font-bold uppercase text-red-400 mb-0.5">⚠ Cybersecurity Threats</div>
+        <div id="insp-threats" class="text-red-100"></div>
+      </div>
+      <div class="bg-emerald-950/35 border border-emerald-500/30 rounded-xl p-2.5">
+        <div class="text-[10px] font-bold uppercase text-emerald-400 mb-0.5">🛡 Defensive Controls</div>
+        <div id="insp-defenses" class="text-emerald-100"></div>
+      </div>
+      <div class="bg-slate-950/90 border border-slate-800 rounded-xl p-2.5">
+        <div class="text-[10px] font-bold uppercase text-amber-400 mb-1">CLI Diagnostic Commands</div>
+        <code id="insp-cli" class="font-mono-code text-[11px] text-amber-300 break-words block"></code>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Compare Modal (OSI vs TCP/IP & TCP vs UDP) -->
+  <div id="compare-modal" onclick="if(event.target===this) closeCompareModal()" class="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm hidden items-center justify-center p-3">
+    <div class="glass-panel rounded-2xl w-full max-w-3xl max-h-[86vh] overflow-y-auto hud-scroll p-4 sm:p-6">
+      <div class="flex items-center justify-between border-b border-slate-700/70 pb-3 mb-4">
+        <div>
+          <h2 class="text-sm sm:text-lg font-extrabold text-white">OSI vs. TCP/IP & TCP vs. UDP Reference</h2>
+          <p class="text-[11px] text-slate-400">Al-Nisour University — Computer Network Fundamentals</p>
+        </div>
+        <button onclick="closeCompareModal()" class="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold shrink-0">✕</button>
+      </div>
+
+      <h3 class="text-xs font-bold uppercase tracking-wider text-cyan-400 mb-2">1. OSI Model (7 Layers) vs. TCP/IP Suite (4 Layers)</h3>
+      <div class="overflow-x-auto mb-5 rounded-xl border border-slate-700/70">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead>
+            <tr class="bg-slate-800/90 text-cyan-300">
+              <th class="p-2.5 border-b border-slate-700">OSI Model (7 Layers)</th>
+              <th class="p-2.5 border-b border-slate-700">TCP/IP Model (4 Layers)</th>
+              <th class="p-2.5 border-b border-slate-700">Structural Mapping</th>
+            </tr>
+          </thead>
+          <tbody class="text-slate-200 divide-y divide-slate-800">
+            <tr class="bg-slate-900/50">
+              <td class="p-2.5 font-semibold text-teal-300">7. Application<br>6. Presentation<br>5. Session</td>
+              <td class="p-2.5 font-bold text-white">Application</td>
+              <td class="p-2.5">Top 3 OSI layers merge into one (HTTP/HTTPS, DNS, SMTP, FTP, TLS 1.3).</td>
+            </tr>
+            <tr>
+              <td class="p-2.5 font-semibold text-amber-300">4. Transport</td>
+              <td class="p-2.5 font-bold text-white">Transport</td>
+              <td class="p-2.5">Direct 1-to-1 match: TCP (Segments) & UDP (Datagrams), 16-bit Ports.</td>
+            </tr>
+            <tr class="bg-slate-900/50">
+              <td class="p-2.5 font-semibold text-blue-300">3. Network</td>
+              <td class="p-2.5 font-bold text-white">Network (Internet)</td>
+              <td class="p-2.5">Direct 1-to-1 match: IPv4/IPv6 logical addressing, Routing, ICMP, ARP.</td>
+            </tr>
+            <tr>
+              <td class="p-2.5 font-semibold text-indigo-300">2. Data Link<br>1. Physical</td>
+              <td class="p-2.5 font-bold text-white">Network Interface</td>
+              <td class="p-2.5">Bottom 2 OSI layers merge: Ethernet (802.3), Wi-Fi (802.11), MAC, Bits.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 class="text-xs font-bold uppercase tracking-wider text-amber-400 mb-2">2. Transport Layer Comparison: TCP vs. UDP</h3>
+      <div class="overflow-x-auto rounded-xl border border-slate-700/70">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead>
+            <tr class="bg-slate-800/90 text-amber-300">
+              <th class="p-2.5 border-b border-slate-700">Aspect</th>
+              <th class="p-2.5 border-b border-slate-700">TCP (Transmission Control Protocol)</th>
+              <th class="p-2.5 border-b border-slate-700">UDP (User Datagram Protocol)</th>
+            </tr>
+          </thead>
+          <tbody class="text-slate-200 divide-y divide-slate-800">
+            <tr class="bg-slate-900/50">
+              <td class="p-2.5 font-semibold">Connection</td>
+              <td class="p-2.5">Connection-oriented (3-Way Handshake)</td>
+              <td class="p-2.5">Connectionless (No handshake)</td>
+            </tr>
+            <tr>
+              <td class="p-2.5 font-semibold">Reliability</td>
+              <td class="p-2.5">Reliable: reordering, ACK, & resending</td>
+              <td class="p-2.5">Best effort, no resending</td>
+            </tr>
+            <tr class="bg-slate-900/50">
+              <td class="p-2.5 font-semibold">Speed / Overhead</td>
+              <td class="p-2.5">Slower, more overhead (20–60B header)</td>
+              <td class="p-2.5">Faster, lightweight (8B header)</td>
+            </tr>
+            <tr>
+              <td class="p-2.5 font-semibold">Data Format (PDU)</td>
+              <td class="p-2.5">Byte stream split into Segments</td>
+              <td class="p-2.5">Fits in one Datagram</td>
+            </tr>
+            <tr class="bg-slate-900/50">
+              <td class="p-2.5 font-semibold">Typical Use</td>
+              <td class="p-2.5">Web (HTTP/S), Email (SMTP), File Transfer (FTP)</td>
+              <td class="p-2.5">DNS queries, VoIP, Gaming, Simple messages</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+<script>
+// ============================================================================
+// EDUCATIONAL METADATA FOR RAYCAST INSPECTOR
+// ============================================================================
+const OSI_LAYERS_INFO = {
+  7: { badge: "OSI Layer 7", title: "Application Layer", color: 0x06b6d4, hex: "#06b6d4", shortLabel: "L7 App", pdu: "Data", addr: "Domain Name / URI", role: "Provides network service interfaces used directly by application software (HTTP/HTTPS, DNS, SMTP, FTP).", protocols: "HTTP/HTTPS, DNS, SMTP, FTP, SSH, DHCP", threats: "HTTP Flood (L7 DDoS), SQL Injection, XSS, DNS Cache Poisoning", defenses: "Web Application Firewall (WAF), DNSSEC, MFA, Input Validation", cli: "nslookup portal.university.edu | curl -I https://example.com" },
+  6: { badge: "OSI Layer 6", title: "Presentation Layer", color: 0x14b8a6, hex: "#14b8a6", shortLabel: "L6 Pres", pdu: "Data", addr: "Encoding / Cipher Suite", role: "Translates data formats (UTF-8, JSON), applies compression (gzip), and performs encryption/decryption (TLS 1.3).", protocols: "TLS 1.3, SSL, UTF-8, JSON, JPEG, gzip", threats: "SSL/TLS Stripping, Cipher Downgrade, Malformed Encoding", defenses: "Enforce TLS 1.3, HSTS, Strong X.509 Certificate Validation", cli: "openssl s_client -connect portal.university.edu:443" },
+  5: { badge: "OSI Layer 5", title: "Session Layer", color: 0x10b981, hex: "#10b981", shortLabel: "L5 Sess", pdu: "Data", addr: "Session ID / Token", role: "Establishes, synchronizes (checkpoints), manages, and terminates communication dialogs between applications.", protocols: "RPC, NetBIOS, SIP, SQL Session Tokens", threats: "Session Hijacking, Session Fixation, Replay Attacks", defenses: "HttpOnly/Secure Cookies, Short Timeouts, Token Rotation", cli: "Inspect active session cookies & auth logs" },
+  4: { badge: "OSI Layer 4", title: "Transport Layer", color: 0xf59e0b, hex: "#f59e0b", shortLabel: "L4 Trans", pdu: "Segment (TCP) / Datagram (UDP)", addr: "16-bit Port Numbers (0–65535)", role: "Delivers data process-to-process via port numbers, performs segmentation (MSS 1460B), flow control, and reliability.", protocols: "TCP (:443/:80/:22), UDP (:53/:67), QUIC", threats: "TCP SYN Flood, UDP Flood, Stealth Port Scanning (Nmap)", defenses: "SYN Cookies, Stateful Firewalls, Suricata/Snort IPS", cli: "netstat -ano | ss -tulnp | nmap -sT 93.184.216.34" },
+  3: { badge: "OSI Layer 3", title: "Network Layer", color: 0x3b82f6, hex: "#3b82f6", shortLabel: "L3 Net", pdu: "Packet", addr: "Logical IPv4 / IPv6 Address", role: "Assigns logical IP addresses, performs MTU fragmentation, and routes packets end-to-end across networks.", protocols: "IPv4, IPv6, ICMP, OSPF, BGP, ARP", threats: "IP Spoofing, ICMP Flood, BGP Route Hijacking", defenses: "IPsec VPN, Router ACLs, uRPF, RPKI", cli: "ipconfig / ip addr | ping 8.8.8.8 | tracert 93.184.216.34" },
+  2: { badge: "OSI Layer 2", title: "Data Link Layer", color: 0x6366f1, hex: "#6366f1", shortLabel: "L2 Link", pdu: "Frame (+ 4B FCS Trailer)", addr: "48-bit Physical MAC Address", role: "Frames bits for hop-by-hop local delivery, rewrites MAC headers per hop, and checks errors via CRC-32 FCS.", protocols: "Ethernet (IEEE 802.3), Wi-Fi (802.11), VLAN (802.1Q)", threats: "ARP Spoofing (MITM), MAC Flooding, VLAN Hopping", defenses: "Dynamic ARP Inspection (DAI), Switch Port Security, DHCP Snooping", cli: "arp -a | show mac address-table" },
+  1: { badge: "OSI Layer 1", title: "Physical Layer", color: 0x8b5cf6, hex: "#8b5cf6", shortLabel: "L1 Phys", pdu: "Bits (0s & 1s)", addr: "Electrical / Optical / RF Signals", role: "Transmits raw binary bit streams as electrical voltages, light pulses, or radio waves across physical media.", protocols: "UTP Copper (RJ-45), Fiber Optic, RF Wi-Fi, Hubs", threats: "Cable Wiretapping, Rogue Hardware Implants, RF Jamming", defenses: "Locked Server Racks, Physical Access Control, Fiber Cabling", cli: "ip link show | Check NIC & Switch Link LEDs" }
+};
+
+const DEVICES_INFO = {
+  client: { badge: "End Host (L7–L1)", title: "Client Workstation (Host A)", pdu: "Full Stack (Data → Bits)", addr: "IP: 192.168.1.10 | MAC: AA:BB:11", role: "Originates HTTP/HTTPS and DNS requests, encapsulating data from Layer 7 down to Layer 1.", protocols: "Browser, OS TCP/IP Stack, Ethernet NIC", threats: "ARP Poisoning (MITM), Phishing, Rogue Wi-Fi", defenses: "Endpoint EDR, Host Firewall, TLS 1.3", cli: "ipconfig /all | arp -a | ping 8.8.8.8" },
+  switch: { badge: "Layer 2 Device", title: "L2 Ethernet Switch", pdu: "Ethernet Frame (Layer 2)", addr: "CAM Table (48-bit MAC Addresses)", role: "Forwards frames inside the local LAN using MAC addresses and enforces Dynamic ARP Inspection (DAI).", protocols: "IEEE 802.3 Ethernet, 802.1Q VLAN, DAI", threats: "ARP Spoofing, MAC Flooding (CAM Overflow), VLAN Hopping", defenses: "Dynamic ARP Inspection (DAI), Port Security, DHCP Snooping", cli: "show mac address-table | show ip arp inspection" },
+  attacker: { badge: "Threat Actor (LAN / L4)", title: "Red Attacker Laptop", pdu: "Spoofed ARP & SYN Packets", addr: "Rogue MAC: DE:AD:BE:EF:00:01 | Spoofed IPs", role: "Demonstrates Layer-2 ARP Spoofing (MITM traffic interception) and Layer-4 TCP SYN Flood DoS attacks.", protocols: "Forged ARP Replies, Raw TCP SYN Flooder", threats: "MITM Eavesdropping, Session Hijacking, Backlog Exhaustion", defenses: "Switch DAI & Port Security (L2), SYN Cookies (L4)", cli: "arp -a (detect duplicate MAC) | tcpdump 'tcp[tcpflags] & tcp-syn != 0'" },
+  router: { badge: "Layer 3 Device", title: "L3 Core Router", pdu: "IPv4/IPv6 Packet (Layer 3)", addr: "IP Routing Table (Hop-by-Hop MAC Rewrite)", role: "Connects distinct IP networks, rewrites L2 MAC headers while preserving End-to-End L3 IP, and fragments packets exceeding 1500B MTU.", protocols: "IPv4, IPv6, OSPF, BGP, ICMP, PMTUD", threats: "IP Spoofing, Route Hijacking, ICMP Flood", defenses: "Router ACLs, uRPF, RPKI", cli: "show ip route | tracert 93.184.216.34" },
+  firewall: { badge: "Security Appliance (L3–L7)", title: "Network Firewall", pdu: "Packets, Segments & App Streams", addr: "Stateful Rules, Ports & SYN Cookies", role: "Filters external traffic, enforces port ACLs, and deploys SYN Cookies to neutralize Layer-4 SYN Flood attacks.", protocols: "Stateful Inspection, SYN Cookies, IPS/IDS", threats: "SYN Flood DDoS, Port Scans, Unauthorized Access", defenses: "SYN Cookies Dome, Rate Limiting, Zero-Trust ACLs", cli: "show firewall rules | sysctl net.ipv4.tcp_syncookies=1" },
+  dns: { badge: "Layer 7 Service", title: "Local DNS Server", pdu: "UDP/53 DNS Queries & Responses", addr: "Resolves portal.university.edu → 93.184.216.34", role: "Translates human-readable domain names into numerical IP addresses. Key focus of the Campus Outage Lab.", protocols: "DNS (UDP/TCP Port 53), DNSSEC", threats: "DNS Cache Poisoning, DNS Spoofing, DNS Amplification DDoS", defenses: "DNSSEC, Redundant Upstream DNS (8.8.8.8 / 1.1.1.1)", cli: "nslookup portal.university.edu | dig portal.university.edu" },
+  server: { badge: "End Host (L1–L7)", title: "Web Server Rack (Host B)", pdu: "Full Stack (Bits → Data)", addr: "IP: 93.184.216.34 | MAC: CC:DD:99 | Port 443", role: "Decapsulates incoming signals from L1→L7, reassembles IPv4 fragments, and serves portal.university.edu over HTTPS.", protocols: "HTTPS (TCP :443), TLS 1.3, Linux/Nginx", threats: "TCP SYN Flood, HTTP Flood, SQL Injection", defenses: "SYN Cookies, WAF, TLS 1.3 Hardening", cli: "ss -tulnp | curl -I https://portal.university.edu" }
+};
+
+// ============================================================================
+// THREE.JS CORE & LAYOUT COORDINATES
+// ============================================================================
+let scene, camera, renderer, controls, clock;
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+const interactables = [];
+
+const POS = {
+  client:   new THREE.Vector3(-12.0, 0, 0),
+  switch:   new THREE.Vector3(-6.0,  0, 0),
+  attacker: new THREE.Vector3(-6.0,  0, 4.9),
+  router:   new THREE.Vector3(0.0,   0, 0),
+  firewall: new THREE.Vector3(6.0,   0, 0),
+  dns:      new THREE.Vector3(3.0,   0, -5.2),
+  server:   new THREE.Vector3(12.0,  0, 0)
+};
+const LAYER_Y_BASE = 2.45;
+const LAYER_Y_STEP = 0.86;
+
+const clientPlates = {}, serverPlates = {};
+const switchLeds = [], serverLeds = [], cableWaveLines = [], energyRings = [];
+let clientLinkLed = null, clientAlertSprite = null;
+let switchDaiRing = null, attackerBlockMesh = null, attackerPulseOrb = null;
+let routerHalo = null, routerRewriteSprite = null;
+let firewallBarrier = null, shieldDome = null;
+let dnsBeacon = null, dnsBeaconLight = null, dnsStatusSprite = null;
+
+let camTargetPos = null, camTargetLook = null;
+let isAutoRotate = false, currentMode = 1, simSpeed = 1.0, byteProto = 'TCP';
+
+// Simulation States
+const encapState = { active: false, phase: 'idle', progress: 0, proto: 'TCP', msg: '', flags: {} };
+let packetGroup = null, packetShells = {};
+
+const fragState = { active: false, phase: 'idle', progress: 0, bigCube: null, frags: [], burstRing: null };
+
+const hsState = { active: false, step: 0, progress: 0, beamActive: false, orb: null, beamLines: [] };
+let synFloodActive = false, synShieldActive = false;
+let attackBolts = [], legitBolts = [], synTimer = 0, legitTimer = 0;
+
+let arpSpoofActive = false, daiActive = false;
+let arpPackets = [], arpWaveRings = [], arpSpawnTimer = 0, arpWaveTimer = 0;
+
+let outageActive = false, dnsFixed = false;
+let cliProbes = [];
+
+// ============================================================================
+// RESPONSIVE CAMERA CALCULATOR (ALL SCREENS: MOBILE, TABLET, DESKTOP)
+// ============================================================================
+function getResponsiveCameraConfig(preset) {
+  const w = window.innerWidth, h = window.innerHeight;
+  const aspect = w / Math.max(h, 1);
+  const isPortrait = aspect < 1.0;
+
+  if (preset === 'client') {
+    const z = isPortrait ? Math.min(25, 15.5 / Math.max(aspect, 0.44)) : 12.5;
+    return { pos: new THREE.Vector3(POS.client.x - (isPortrait ? 1.2 : 3.2), 6.2, z), look: new THREE.Vector3(POS.client.x, 4.2, 0) };
+  }
+  if (preset === 'core') {
+    const z = isPortrait ? Math.min(28, 17.5 / Math.max(aspect, 0.44)) : 15.5;
+    return { pos: new THREE.Vector3(-2.0, 8.2, z), look: new THREE.Vector3(-2.5, 1.5, 1.5) };
+  }
+  if (preset === 'server') {
+    const z = isPortrait ? Math.min(25, 16 / Math.max(aspect, 0.44)) : 14.0;
+    return { pos: new THREE.Vector3(POS.server.x - 1.5, 6.8, z), look: new THREE.Vector3(8.5, 3.6, -1.5) };
+  }
+
+  // Overview
+  if (isPortrait) {
+    const halfSpan = 15.2;
+    const vFovRad = THREE.MathUtils.degToRad(62);
+    const hHalfTan = Math.tan(vFovRad / 2) * Math.max(aspect, 0.42);
+    const dist = Math.min(58, Math.max(32, (halfSpan / hHalfTan) * 0.96));
+    return { pos: new THREE.Vector3(0, dist * 0.40, dist), look: new THREE.Vector3(0, 3.3, 0) };
+  } else {
+    const offsetX = w >= 901 ? -1.4 : 0;
+    const dist = aspect < 1.45 ? 32 : 27;
+    return { pos: new THREE.Vector3(offsetX, 12.2, dist), look: new THREE.Vector3(offsetX, 3.0, 0) };
+  }
+}
+
+function applyResponsiveCamera(immediate = false) {
+  if (!camera) return;
+  const aspect = window.innerWidth / Math.max(window.innerHeight, 1);
+  camera.aspect = aspect;
+  camera.fov = aspect < 1.0 ? 62 : 48;
+  camera.updateProjectionMatrix();
+  if (immediate) {
+    const cfg = getResponsiveCameraConfig('overview');
+    camera.position.copy(cfg.pos);
+    controls.target.copy(cfg.look);
+    controls.update();
+  }
+}
+
+// ============================================================================
+// CRISP CANVAS SPRITE HELPER
+// ============================================================================
+function makeLabelSprite(text, bgColor = 'rgba(10,17,34,0.92)', borderColor = '#38bdf8', textColor = '#ffffff', fontSize = 26, scaleW = 3.1, scaleH = 0.65) {
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  canvas.width = 560;
+  canvas.height = 112;
+
+  const pad = 10, r = 24;
+  ctx.fillStyle = bgColor;
+  ctx.beginPath();
+  ctx.moveTo(pad + r, pad);
+  ctx.lineTo(canvas.width - pad - r, pad);
+  ctx.quadraticCurveTo(canvas.width - pad, pad, canvas.width - pad, pad + r);
+  ctx.lineTo(canvas.width - pad, canvas.height - pad - r);
+  ctx.quadraticCurveTo(canvas.width - pad, canvas.height - pad, canvas.width - pad - r, canvas.height - pad);
+  ctx.lineTo(pad + r, canvas.height - pad);
+  ctx.quadraticCurveTo(pad, canvas.height - pad, pad, canvas.height - pad - r);
+  ctx.lineTo(pad, pad + r);
+  ctx.quadraticCurveTo(pad, pad, pad + r, pad);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = borderColor;
+  ctx.stroke();
+
+  ctx.font = `700 ${fontSize}px Inter, system-ui, sans-serif`;
+  ctx.fillStyle = textColor;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, canvas.width / 2, canvas.height / 2 + 1);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.minFilter = THREE.LinearFilter;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false }));
+  sprite.scale.set(scaleW, scaleH, 1);
+  return sprite;
+}
+
+function registerInteractable(mesh, type, key) {
+  mesh.userData = { interactType: type, interactKey: key };
+  interactables.push(mesh);
+}
+
+// ============================================================================
+// INIT 3D WORLD
+// ============================================================================
+function initScene() {
+  const container = document.getElementById('canvas-container');
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x070d19);
+  scene.fog = new THREE.FogExp2(0x070d19, 0.0105);
+
+  const aspect = window.innerWidth / Math.max(window.innerHeight, 1);
+  camera = new THREE.PerspectiveCamera(aspect < 1.0 ? 62 : 48, aspect, 0.1, 240);
+
+  renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  container.appendChild(renderer.domElement);
+
+  controls = new THREE.OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.065;
+  controls.maxPolarAngle = Math.PI / 2 - 0.03;
+  controls.minDistance = 7;
+  controls.maxDistance = 74;
+  controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
+
+  clock = new THREE.Clock();
+
+  // Lighting
+  scene.add(new THREE.AmbientLight(0x94a3b8, 0.85));
+  const dirLight = new THREE.DirectionalLight(0xe0f2fe, 1.15);
+  dirLight.position.set(12, 24, 16);
+  scene.add(dirLight);
+
+  const cyanLight = new THREE.PointLight(0x38bdf8, 1.35, 36);
+  cyanLight.position.set(-10, 7, 5);
+  scene.add(cyanLight);
+
+  const blueLight = new THREE.PointLight(0x3b82f6, 1.35, 36);
+  blueLight.position.set(10, 7, 5);
+  scene.add(blueLight);
+
+  // Build All 3D Assets
+  buildEnvironment();
+  buildClientWorkstation();
+  buildLayer2Switch();
+  buildAttackerLaptop();
+  buildLayer3Router();
+  buildFirewall();
+  buildDnsServer();
+  buildWebServerRack();
+  buildCablesAndWaves();
+  buildOsiTower(POS.client.x, clientPlates, 'client');
+  buildOsiTower(POS.server.x, serverPlates, 'server');
+  buildEncapPacketMesh();
+  buildFragElements();
+  buildHandshakeElements();
+
+  applyResponsiveCamera(true);
+
+  window.addEventListener('resize', handleResize);
+  window.addEventListener('orientationchange', () => setTimeout(handleResize, 220));
+  renderer.domElement.addEventListener('pointerdown', onPointerDown);
+  renderer.domElement.addEventListener('pointerup', onPointerUp);
+
+  animate();
+}
+
+function handleResize() {
+  if (!renderer || !camera) return;
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  applyResponsiveCamera(false);
+  const cfg = getResponsiveCameraConfig('overview');
+  camTargetPos = cfg.pos;
+  camTargetLook = cfg.look;
+}
+
+// ============================================================================
+// BUILD 3D HARDWARE MODELS
+// ============================================================================
+function buildEnvironment() {
+  const floor = new THREE.Mesh(
+    new THREE.PlaneGeometry(120, 120),
+    new THREE.MeshStandardMaterial({ color: 0x060b16, roughness: 0.85, metalness: 0.2 })
+  );
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.y = -0.02;
+  scene.add(floor);
+
+  const grid = new THREE.GridHelper(80, 48, 0x0ea5e9, 0x1e293b);
+  grid.material.opacity = 0.34;
+  grid.material.transparent = true;
+  scene.add(grid);
+
+  // Ambient floating particles
+  const count = 170;
+  const arr = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    arr[i * 3] = (Math.random() - 0.5) * 52;
+    arr[i * 3 + 1] = Math.random() * 14 + 0.5;
+    arr[i * 3 + 2] = (Math.random() - 0.5) * 36;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+  scene.add(new THREE.Points(geo, new THREE.PointsMaterial({ color: 0x38bdf8, size: 0.11, transparent: true, opacity: 0.42 })));
+}
+
+function buildClientWorkstation() {
+  const grp = new THREE.Group();
+  grp.position.copy(POS.client);
+
+  const ped = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.6, 1.85, 0.22, 24),
+    new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.72, roughness: 0.3 })
+  );
+  ped.position.y = 0.11;
+  grp.add(ped);
+
+  const matMetal = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.78, roughness: 0.28 });
+  const stand = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.55, 0.3), matMetal);
+  stand.position.set(0, 0.5, -0.35);
+  grp.add(stand);
+
+  const monitor = new THREE.Mesh(new THREE.BoxGeometry(2.3, 1.45, 0.14), matMetal);
+  monitor.position.set(0, 1.32, -0.35);
+  registerInteractable(monitor, 'device', 'client');
+  grp.add(monitor);
+
+  // Monitor Screen
+  const sc = document.createElement('canvas');
+  sc.width = 256; sc.height = 160;
+  const ctx = sc.getContext('2d');
+  ctx.fillStyle = '#020617'; ctx.fillRect(0, 0, 256, 160);
+  ctx.fillStyle = '#0284c7'; ctx.fillRect(0, 0, 256, 26);
+  ctx.fillStyle = '#ffffff'; ctx.font = 'bold 12px monospace'; ctx.fillText('Host A | portal.uon.edu', 10, 17);
+  ctx.fillStyle = '#38bdf8'; ctx.font = '12px monospace'; ctx.fillText('> IP : 192.168.1.10', 12, 56);
+  ctx.fillStyle = '#a5b4fc'; ctx.fillText('> MAC: AA:BB:11', 12, 82);
+  ctx.fillStyle = '#22c55e'; ctx.fillText('> NIC: 1 Gbps UP', 12, 108);
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(2.12, 1.26), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(sc) }));
+  screen.position.set(0, 1.32, -0.27);
+  registerInteractable(screen, 'device', 'client');
+  grp.add(screen);
+
+  // Keyboard + Cable Link LED
+  const kb = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.1, 0.68), new THREE.MeshStandardMaterial({ color: 0x1e293b, emissive: 0x0284c7, emissiveIntensity: 0.3 }));
+  kb.position.set(0, 0.28, 0.52);
+  registerInteractable(kb, 'device', 'client');
+  grp.add(kb);
+
+  clientLinkLed = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 12), new THREE.MeshBasicMaterial({ color: 0x22c55e }));
+  clientLinkLed.position.set(1.42, 0.5, 0);
+  grp.add(clientLinkLed);
+
+  // Outage Alert Floating Badge (hidden until Mode 5)
+  clientAlertSprite = makeLabelSprite('⚠ TIMEOUT: portal.university.edu', 'rgba(127,29,29,0.95)', '#ef4444', '#fecaca', 22, 3.8, 0.72);
+  clientAlertSprite.position.set(0, 2.3, 1.2);
+  clientAlertSprite.visible = false;
+  grp.add(clientAlertSprite);
+
+  const lbl = makeLabelSprite('Host A | 192.168.1.10', 'rgba(10,17,34,0.92)', '#38bdf8', '#ffffff', 25, 3.0, 0.6);
+  lbl.position.set(0, -0.58, 1.85);
+  grp.add(lbl);
+
+  scene.add(grp);
+}
+
+function buildLayer2Switch() {
+  const grp = new THREE.Group();
+  grp.position.copy(POS.switch);
+
+  const chassis = new THREE.Mesh(
+    new THREE.BoxGeometry(2.65, 0.78, 1.75),
+    new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.75, roughness: 0.28 })
+  );
+  chassis.position.y = 0.52;
+  registerInteractable(chassis, 'device', 'switch');
+  grp.add(chassis);
+
+  const strip = new THREE.Mesh(
+    new THREE.BoxGeometry(2.45, 0.06, 0.12),
+    new THREE.MeshStandardMaterial({ color: 0x6366f1, emissive: 0x6366f1, emissiveIntensity: 1.1 })
+  );
+  strip.position.set(0, 0.94, 0.72);
+  grp.add(strip);
+
+  for (let i = 0; i < 8; i++) {
+    const px = -1.02 + i * 0.29;
+    const port = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 0.08), new THREE.MeshStandardMaterial({ color: 0x020617 }));
+    port.position.set(px, 0.42, 0.89);
+    grp.add(port);
+
+    const led = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 8), new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? 0x22c55e : 0x38bdf8 }));
+    led.position.set(px, 0.68, 0.9);
+    grp.add(led);
+    switchLeds.push({ mesh: led, phase: Math.random() * 10 });
+  }
+
+  // Glowing Cyan DAI Security Ring (visible when DAI enabled in Mode 4)
+  switchDaiRing = new THREE.Mesh(
+    new THREE.TorusGeometry(2.05, 0.09, 12, 48),
+    new THREE.MeshBasicMaterial({ color: 0x06b6d4, transparent: true, opacity: 0.88 })
+  );
+  switchDaiRing.rotation.x = Math.PI / 2;
+  switchDaiRing.position.y = 0.55;
+  switchDaiRing.visible = false;
+  grp.add(switchDaiRing);
+
+  const lbl = makeLabelSprite('L2 Switch | MAC & DAI', 'rgba(10,17,34,0.92)', '#6366f1', '#ffffff', 25, 2.9, 0.6);
+  lbl.position.set(0, -0.58, 1.85);
+  grp.add(lbl);
+
+  scene.add(grp);
+}
+
+function buildAttackerLaptop() {
+  const grp = new THREE.Group();
+  grp.position.copy(POS.attacker);
+
+  // Laptop Base
+  const baseMat = new THREE.MeshStandardMaterial({ color: 0x291217, metalness: 0.75, roughness: 0.3, emissive: 0x450a0a, emissiveIntensity: 0.4 });
+  const base = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.14, 1.3), baseMat);
+  base.position.y = 0.2;
+  registerInteractable(base, 'device', 'attacker');
+  grp.add(base);
+
+  // Tilted Laptop Lid
+  const lid = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.25, 0.1), baseMat);
+  lid.position.set(0, 0.82, -0.62);
+  lid.rotation.x = -0.18;
+  registerInteractable(lid, 'device', 'attacker');
+  grp.add(lid);
+
+  // Red Hacker Screen
+  const sc = document.createElement('canvas');
+  sc.width = 256; sc.height = 160;
+  const ctx = sc.getContext('2d');
+  ctx.fillStyle = '#140406'; ctx.fillRect(0, 0, 256, 160);
+  ctx.fillStyle = '#dc2626'; ctx.fillRect(0, 0, 256, 26);
+  ctx.fillStyle = '#ffffff'; ctx.font = 'bold 12px monospace'; ctx.fillText('ATTACKER | KALI LAB', 10, 17);
+  ctx.fillStyle = '#f87171'; ctx.font = '12px monospace';
+  ctx.fillText('> arpspoof -t 192.168.1.10', 10, 56);
+  ctx.fillText('> hping3 --syn --flood', 10, 84);
+  ctx.fillStyle = '#fbbf24'; ctx.fillText('> STATUS: ARMED', 10, 114);
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(1.74, 1.08), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(sc) }));
+  screen.position.set(0, 0.82, -0.56);
+  screen.rotation.x = -0.18;
+  registerInteractable(screen, 'device', 'attacker');
+  grp.add(screen);
+
+  // Red Pulsing Threat Orb above laptop
+  attackerPulseOrb = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.28, 0),
+    new THREE.MeshBasicMaterial({ color: 0xef4444 })
+  );
+  attackerPulseOrb.position.set(0, 1.95, -0.3);
+  grp.add(attackerPulseOrb);
+
+  const lbl = makeLabelSprite('⚠ Attacker Laptop', 'rgba(127,29,29,0.92)', '#ef4444', '#fecaca', 25, 2.75, 0.58);
+  lbl.position.set(0, -0.45, 1.45);
+  grp.add(lbl);
+
+  // Red Block Shield Barrier on Switch↔Attacker link (shown when DAI active)
+  attackerBlockMesh = new THREE.Group();
+  attackerBlockMesh.position.set(POS.switch.x, 0.85, 2.45);
+  const bar1 = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.2, 0.2), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+  bar1.rotation.z = Math.PI / 4;
+  const bar2 = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.2, 0.2), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+  bar2.rotation.z = -Math.PI / 4;
+  attackerBlockMesh.add(bar1, bar2);
+  const blkLbl = makeLabelSprite('DAI BLOCKED', 'rgba(127,29,29,0.95)', '#ef4444', '#ffffff', 26, 2.0, 0.45);
+  blkLbl.position.y = 0.95;
+  attackerBlockMesh.add(blkLbl);
+  attackerBlockMesh.visible = false;
+  scene.add(attackerBlockMesh);
+
+  scene.add(grp);
+}
+
+function buildLayer3Router() {
+  const grp = new THREE.Group();
+  grp.position.copy(POS.router);
+
+  const body = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.25, 1.35, 0.82, 24),
+    new THREE.MeshStandardMaterial({ color: 0x172554, metalness: 0.75, roughness: 0.25 })
+  );
+  body.position.y = 0.52;
+  registerInteractable(body, 'device', 'router');
+  grp.add(body);
+
+  const topRing = new THREE.Mesh(new THREE.RingGeometry(0.48, 0.76, 24), new THREE.MeshBasicMaterial({ color: 0x3b82f6, side: THREE.DoubleSide }));
+  topRing.rotation.x = -Math.PI / 2;
+  topRing.position.y = 0.95;
+  grp.add(topRing);
+
+  [Math.PI / 4, 3 * Math.PI / 4, 5 * Math.PI / 4, 7 * Math.PI / 4].forEach(ang => {
+    const ax = Math.cos(ang) * 0.98, az = Math.sin(ang) * 0.98;
+    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.06, 1.25, 8), new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.8 }));
+    rod.position.set(ax, 1.48, az);
+    grp.add(rod);
+    const tip = new THREE.Mesh(new THREE.SphereGeometry(0.095, 8, 8), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+    tip.position.set(ax, 2.12, az);
+    grp.add(tip);
+  });
+
+  routerHalo = new THREE.Mesh(
+    new THREE.TorusGeometry(1.78, 0.055, 10, 44),
+    new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.88 })
+  );
+  routerHalo.position.y = 1.15;
+  routerHalo.rotation.x = Math.PI / 2.3;
+  grp.add(routerHalo);
+
+  // Floating MAC Rewrite vs End-to-End IP Callout (highlights during Mode 1)
+  routerRewriteSprite = makeLabelSprite('MAC Rewritten | IP End-to-End', 'rgba(23,37,84,0.94)', '#38bdf8', '#fde68a', 23, 3.7, 0.68);
+  routerRewriteSprite.position.set(0, 3.15, 0);
+  routerRewriteSprite.visible = false;
+  grp.add(routerRewriteSprite);
+
+  const lbl = makeLabelSprite('L3 Router | IP & MTU', 'rgba(10,17,34,0.92)', '#3b82f6', '#ffffff', 25, 2.9, 0.6);
+  lbl.position.set(0, -0.58, 1.85);
+  grp.add(lbl);
+
+  scene.add(grp);
+}
+
+function buildFirewall() {
+  const grp = new THREE.Group();
+  grp.position.copy(POS.firewall);
+
+  const base = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.35, 2.6), new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.8, roughness: 0.3 }));
+  base.position.y = 0.18;
+  registerInteractable(base, 'device', 'firewall');
+  grp.add(base);
+
+  const bGeo = new THREE.BoxGeometry(0.36, 3.0, 2.45);
+  firewallBarrier = new THREE.Mesh(
+    bGeo,
+    new THREE.MeshPhysicalMaterial({ color: 0xf97316, emissive: 0xdc2626, emissiveIntensity: 0.45, transparent: true, opacity: 0.4, roughness: 0.15 })
+  );
+  firewallBarrier.position.y = 1.82;
+  registerInteractable(firewallBarrier, 'device', 'firewall');
+  grp.add(firewallBarrier);
+
+  const wf = new THREE.LineSegments(new THREE.EdgesGeometry(bGeo), new THREE.LineBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.88 }));
+  wf.position.y = 1.82;
+  grp.add(wf);
+
+  const lbl = makeLabelSprite('Firewall | SYN Shield', 'rgba(10,17,34,0.92)', '#f59e0b', '#ffffff', 25, 2.9, 0.6);
+  lbl.position.set(0, -0.58, 1.85);
+  grp.add(lbl);
+
+  scene.add(grp);
+}
+
+function buildDnsServer() {
+  const grp = new THREE.Group();
+  grp.position.copy(POS.dns);
+
+  const box = new THREE.Mesh(
+    new THREE.BoxGeometry(1.65, 2.2, 1.5),
+    new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.78, roughness: 0.3 })
+  );
+  box.position.y = 1.1;
+  registerInteractable(box, 'device', 'dns');
+  grp.add(box);
+
+  // Glowing Status Beacon on Top
+  dnsBeacon = new THREE.Mesh(
+    new THREE.SphereGeometry(0.32, 16, 16),
+    new THREE.MeshBasicMaterial({ color: 0x22c55e })
+  );
+  dnsBeacon.position.y = 2.55;
+  registerInteractable(dnsBeacon, 'device', 'dns');
+  grp.add(dnsBeacon);
+
+  dnsBeaconLight = new THREE.PointLight(0x22c55e, 1.2, 10);
+  dnsBeaconLight.position.set(0, 2.8, 0);
+  grp.add(dnsBeaconLight);
+
+  dnsStatusSprite = makeLabelSprite('Local DNS Server (:53)', 'rgba(10,17,34,0.92)', '#22c55e', '#ffffff', 24, 3.0, 0.6);
+  dnsStatusSprite.position.set(0, 3.45, 0);
+  grp.add(dnsStatusSprite);
+
+  scene.add(grp);
+}
+
+function buildWebServerRack() {
+  const grp = new THREE.Group();
+  grp.position.copy(POS.server);
+
+  const rack = new THREE.Mesh(
+    new THREE.BoxGeometry(1.9, 2.0, 1.9),
+    new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.8, roughness: 0.28 })
+  );
+  rack.position.y = 1.0;
+  registerInteractable(rack, 'device', 'server');
+  grp.add(rack);
+
+  for (let i = 0; i < 4; i++) {
+    const by = 0.4 + i * 0.4;
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.26, 0.08), new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.6 }));
+    blade.position.set(0, by, 0.96);
+    grp.add(blade);
+    for (let j = 0; j < 2; j++) {
+      const led = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), new THREE.MeshBasicMaterial({ color: 0x22c55e }));
+      led.position.set(-0.56 + j * 0.22, by, 1.01);
+      grp.add(led);
+      serverLeds.push({ mesh: led, phase: i * 1.4 + j });
+    }
+  }
+
+  // Glowing Green 3D SYN Cookies Protective Dome around Server
+  shieldDome = new THREE.Mesh(
+    new THREE.IcosahedronGeometry(3.25, 2),
+    new THREE.MeshPhysicalMaterial({ color: 0x10b981, emissive: 0x06b6d4, emissiveIntensity: 0.45, transparent: true, opacity: 0.22, side: THREE.DoubleSide })
+  );
+  shieldDome.position.set(0, 1.6, 0);
+  shieldDome.add(new THREE.Mesh(new THREE.IcosahedronGeometry(3.29, 2), new THREE.MeshBasicMaterial({ color: 0x34d399, wireframe: true, transparent: true, opacity: 0.7 })));
+  shieldDome.visible = false;
+  grp.add(shieldDome);
+
+  const lbl = makeLabelSprite('Host B | 93.184.216.34', 'rgba(10,17,34,0.92)', '#22c55e', '#ffffff', 25, 3.1, 0.6);
+  lbl.position.set(0, -0.58, 1.85);
+  grp.add(lbl);
+
+  scene.add(grp);
+}
+
+// ============================================================================
+// FIBER-OPTIC CABLES & ANIMATED ELECTROMAGNETIC WAVES
+// ============================================================================
+function addTubeLink(p1, p2, colorHex = 0x0ea5e9, radius = 0.09) {
+  const curve = new THREE.LineCurve3(new THREE.Vector3(p1.x, 0.5, p1.z), new THREE.Vector3(p2.x, 0.5, p2.z));
+  const mesh = new THREE.Mesh(
+    new THREE.TubeGeometry(curve, 16, radius, 8, false),
+    new THREE.MeshStandardMaterial({ color: colorHex, emissive: colorHex, emissiveIntensity: 0.65, roughness: 0.2 })
+  );
+  scene.add(mesh);
+}
+
+function buildCablesAndWaves() {
+  // Main Backbone
+  addTubeLink(POS.client, POS.switch, 0x0ea5e9, 0.10);
+  addTubeLink(POS.switch, POS.router, 0x0ea5e9, 0.10);
+  addTubeLink(POS.router, POS.firewall, 0x0ea5e9, 0.10);
+  addTubeLink(POS.firewall, POS.server, 0x0ea5e9, 0.10);
+
+  // Branch Links: Switch ↔ Attacker, Router ↔ Local DNS
+  addTubeLink(POS.switch, POS.attacker, 0xef4444, 0.075);
+  addTubeLink(POS.router, POS.dns, 0x10b981, 0.075);
+
+  // 2 Continuous Electromagnetic Sine Waves along main backbone
+  for (let w = 0; w < 2; w++) {
+    const segs = 104;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array((segs + 1) * 3), 3));
+    const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: w === 0 ? 0x38bdf8 : 0xa855f7, transparent: true, opacity: 0.72 }));
+    scene.add(line);
+    cableWaveLines.push({ line, segs, offset: w * Math.PI });
+  }
+
+  // Flowing Energy Pulse Rings
+  for (let r = 0; r < 5; r++) {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.03, 8, 20), new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.5 }));
+    ring.rotation.y = Math.PI / 2;
+    scene.add(ring);
+    energyRings.push({ mesh: ring, t: r / 5 });
+  }
+}
+
+// ============================================================================
+// FLOATING 7-LAYER OSI GLASS TOWERS
+// ============================================================================
+function buildOsiTower(xPos, storeObj, side) {
+  const tower = new THREE.Group();
+  tower.position.set(xPos, 0, 0);
+
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 6.4, 8), new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.22 }));
+  beam.position.y = 5.0;
+  tower.add(beam);
+
+  for (let l = 1; l <= 7; l++) {
+    const info = OSI_LAYERS_INFO[l];
+    const yPos = LAYER_Y_BASE + (l - 1) * LAYER_Y_STEP;
+    const geo = new THREE.BoxGeometry(2.35, 0.22, 1.85);
+    const mat = new THREE.MeshPhysicalMaterial({ color: info.color, emissive: info.color, emissiveIntensity: 0.22, transparent: true, opacity: 0.42, roughness: 0.15 });
+    const plate = new THREE.Mesh(geo, mat);
+    plate.position.y = yPos;
+    registerInteractable(plate, 'layer', l);
+    tower.add(plate);
+
+    plate.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: info.color, transparent: true, opacity: 0.9 })));
+
+    const lbl = makeLabelSprite(info.shortLabel, 'rgba(7,13,25,0.88)', info.hex, '#ffffff', 30, 1.85, 0.42);
+    lbl.position.set(side === 'client' ? -2.25 : 2.25, yPos, 0);
+    tower.add(lbl);
+
+    storeObj[l] = { mesh: plate, targetScale: 1.0 };
+  }
+  scene.add(tower);
+}
+
+// ============================================================================
+// MODE 1, MODE 2, MODE 3 3D OBJECTS
+// ============================================================================
+function buildEncapPacketMesh() {
+  packetGroup = new THREE.Group();
+  packetGroup.visible = false;
+
+  const core = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.58, 0.58), new THREE.MeshStandardMaterial({ color: 0x14b8a6, emissive: 0x0d9488, emissiveIntensity: 0.95 }));
+  packetGroup.add(core);
+
+  const mkShell = (size, col, edgeCol, op) => {
+    const g = new THREE.BoxGeometry(size, size, size);
+    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: op }));
+    m.add(new THREE.LineSegments(new THREE.EdgesGeometry(g), new THREE.LineBasicMaterial({ color: edgeCol })));
+    m.visible = false;
+    packetGroup.add(m);
+    return m;
+  };
+  const l4 = mkShell(0.86, 0xf59e0b, 0xfbbf24, 0.34);
+  const l3 = mkShell(1.14, 0x3b82f6, 0x60a5fa, 0.28);
+  const l2 = mkShell(1.42, 0x334155, 0x22d3ee, 0.32);
+
+  const fcs = new THREE.Mesh(new THREE.TorusGeometry(1.04, 0.048, 8, 28), new THREE.MeshBasicMaterial({ color: 0x818cf8 }));
+  fcs.rotation.x = Math.PI / 2;
+  fcs.visible = false;
+  packetGroup.add(fcs);
+
+  const orb = new THREE.Mesh(new THREE.SphereGeometry(0.42, 16, 16), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+  orb.add(new THREE.Mesh(new THREE.SphereGeometry(0.7, 14, 14), new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.35 })));
+  orb.visible = false;
+  packetGroup.add(orb);
+
+  packetShells = { core, l4, l3, l2, fcs, orb };
+  scene.add(packetGroup);
+}
+
+function buildFragElements() {
+  // Large 3000B Packet Cube
+  const bigGeo = new THREE.BoxGeometry(1.45, 1.45, 1.45);
+  const big = new THREE.Mesh(bigGeo, new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xd97706, emissiveIntensity: 0.85, transparent: true, opacity: 0.88 }));
+  big.add(new THREE.LineSegments(new THREE.EdgesGeometry(bigGeo), new THREE.LineBasicMaterial({ color: 0xfef08a })));
+  const bLbl = makeLabelSprite('3000B Packet', 'rgba(120,53,15,0.92)', '#fbbf24', '#ffffff', 28, 2.2, 0.48);
+  bLbl.position.y = 1.2;
+  big.add(bLbl);
+  big.visible = false;
+  scene.add(big);
+  fragState.bigCube = big;
+
+  // 3 Fragment Cubes
+  const labels = ['Frag 1 (1480B)', 'Frag 2 (1480B)', 'Frag 3 (40B)'];
+  const colors = [0x38bdf8, 0x3b82f6, 0x22c55e];
+  for (let i = 0; i < 3; i++) {
+    const sz = i === 2 ? 0.56 : 0.78;
+    const fg = new THREE.BoxGeometry(sz, sz, sz);
+    const fm = new THREE.Mesh(fg, new THREE.MeshStandardMaterial({ color: colors[i], emissive: colors[i], emissiveIntensity: 0.8 }));
+    fm.add(new THREE.LineSegments(new THREE.EdgesGeometry(fg), new THREE.LineBasicMaterial({ color: 0xffffff })));
+    const fl = makeLabelSprite(labels[i], 'rgba(10,17,34,0.9)', '#38bdf8', '#ffffff', 26, 2.1, 0.44);
+    fl.position.y = 0.85;
+    fm.add(fl);
+    fm.visible = false;
+    scene.add(fm);
+    fragState.frags.push({ mesh: fm, delay: i * 0.24 });
+  }
+
+  // Split Burst Ring at Router
+  const br = new THREE.Mesh(new THREE.RingGeometry(0.4, 0.75, 28), new THREE.MeshBasicMaterial({ color: 0xfbbf24, side: THREE.DoubleSide, transparent: true, opacity: 0.9 }));
+  br.position.set(POS.router.x, 1.35, 0);
+  br.visible = false;
+  scene.add(br);
+  fragState.burstRing = br;
+}
+
+function buildHandshakeElements() {
+  const orb = new THREE.Mesh(new THREE.SphereGeometry(0.48, 16, 16), new THREE.MeshBasicMaterial({ color: 0x3b82f6 }));
+  orb.add(new THREE.Mesh(new THREE.RingGeometry(0.6, 0.84, 20), new THREE.MeshBasicMaterial({ color: 0x60a5fa, side: THREE.DoubleSide, transparent: true, opacity: 0.75 })));
+  orb.visible = false;
+  scene.add(orb);
+  hsState.orb = orb;
+
+  for (let i = 0; i < 2; i++) {
+    const segs = 90;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array((segs + 1) * 3), 3));
+    const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.9 }));
+    line.visible = false;
+    scene.add(line);
+    hsState.beamLines.push({ line, segs, dir: i === 0 ? 1 : -1 });
+  }
+}
+
+// ============================================================================
+// UI CONTROLS, DRAWER & MODE SWITCHING
+// ============================================================================
+function openMobileDrawer() {
+  closeInspector();
+  document.getElementById('control-drawer').classList.add('drawer-open');
+  document.getElementById('drawer-backdrop').classList.remove('hidden');
+}
+function closeMobileDrawer() {
+  document.getElementById('control-drawer').classList.remove('drawer-open');
+  document.getElementById('drawer-backdrop').classList.add('hidden');
+}
+function toggleDesktopDrawer() {
+  document.getElementById('control-drawer').classList.toggle('desktop-collapsed');
+}
+function showToast(text, dotColor = '#38bdf8') {
+  const el = document.getElementById('event-toast');
+  document.getElementById('toast-text').textContent = text;
+  document.getElementById('toast-dot').style.backgroundColor = dotColor;
+  el.classList.remove('hidden', 'toast-active');
+  void el.offsetWidth;
+  el.classList.add('toast-active');
+}
+function setMobileStatus(text, color = '#38bdf8') {
+  document.getElementById('mob-status-text').textContent = text;
+  document.getElementById('mob-status-dot').style.backgroundColor = color;
+}
+
+function switchMode(m) {
+  currentMode = m;
+  for (let i = 1; i <= 5; i++) {
+    const tb = document.getElementById('tab-' + i);
+    const pn = document.getElementById('panel-mode-' + i);
+    if (i === m) {
+      tb.className = 'mode-tab py-1.5 px-1 rounded-lg text-[10px] font-bold bg-gradient-to-r from-cyan-600 to-blue-600 text-white shadow transition';
+      pn.classList.remove('hidden');
+    } else {
+      tb.className = 'mode-tab py-1.5 px-1 rounded-lg text-[10px] font-bold text-slate-300 hover:text-white transition';
+      pn.classList.add('hidden');
+    }
+  }
+  const quickLabels = { 1: '▶ Send Packet', 2: '▶ 3000B MTU', 3: '▶ Handshake', 4: '⚠ ARP MITM', 5: '▶ Run CLI' };
+  document.getElementById('mob-quick-btn').textContent = quickLabels[m];
+
+  if (m === 5) {
+    initOutageScenario();
+  } else {
+    clientAlertSprite.visible = false;
+    setDnsBeaconColor(0x22c55e);
+  }
+}
+
+function quickLaunchActiveMode() {
+  if (currentMode === 1) startEncapsulationSim(false);
+  else if (currentMode === 2) startFragmentationSim(false);
+  else if (currentMode === 3) runTcpHandshake(false);
+  else if (currentMode === 4) startArpSpoofing(false);
+  else if (currentMode === 5) openMobileDrawer();
+}
+
+function updateSpeed(val) {
+  simSpeed = parseFloat(val);
+  document.getElementById('speed-val').textContent = simSpeed.toFixed(2).replace(/\.00$/, '.0') + 'x';
+}
+
+function setByteProto(p) {
+  byteProto = p;
+  document.getElementById('proto-select').value = p;
+  updateByteDissectorUI();
+}
+function updateByteDissectorUI() {
+  byteProto = document.getElementById('proto-select').value;
+  const isTcp = byteProto === 'TCP';
+  document.getElementById('byte-tcp-btn').className = isTcp ? 'px-2 py-0.5 rounded text-[10px] font-bold bg-amber-600 text-white' : 'px-2 py-0.5 rounded text-[10px] font-bold bg-slate-800 text-slate-300';
+  document.getElementById('byte-udp-btn').className = !isTcp ? 'px-2 py-0.5 rounded text-[10px] font-bold bg-amber-600 text-white' : 'px-2 py-0.5 rounded text-[10px] font-bold bg-slate-800 text-slate-300';
+  const l4Seg = document.getElementById('byte-l4-seg');
+  const paySeg = document.getElementById('byte-pay-seg');
+  if (isTcp) {
+    l4Seg.style.width = '20%'; l4Seg.innerHTML = 'TCP<br>20B';
+    paySeg.style.width = '34%'; paySeg.innerHTML = 'Payload<br>1460B';
+    document.getElementById('byte-summary').textContent = 'MTU = 1500B | IP(20) + TCP(20) + MSS(1460) = 1500B';
+  } else {
+    l4Seg.style.width = '12%'; l4Seg.innerHTML = 'UDP<br>8B';
+    paySeg.style.width = '42%'; paySeg.innerHTML = 'Payload<br>1472B';
+    document.getElementById('byte-summary').textContent = 'MTU = 1500B | IP(20) + UDP(8) + Payload(1472) = 1500B';
+  }
+}
+
+function setCameraPreset(preset, btnEl) {
+  isAutoRotate = false;
+  controls.autoRotate = false;
+  document.getElementById('btn-autorotate').classList.remove('ring-1', 'ring-amber-400');
+  if (btnEl) {
+    document.querySelectorAll('.cam-pill').forEach(b => b.className = 'cam-pill shrink-0 px-3 py-1 rounded-full text-[11px] font-semibold glass-panel text-slate-200 hover:text-white transition');
+    btnEl.className = 'cam-pill shrink-0 px-3 py-1 rounded-full text-[11px] font-bold bg-cyan-500/25 text-cyan-200 border border-cyan-400/50 shadow-sm transition';
+  }
+  const cfg = getResponsiveCameraConfig(preset);
+  camTargetPos = cfg.pos;
+  camTargetLook = cfg.look;
+}
+
+function toggleAutoRotate() {
+  isAutoRotate = !isAutoRotate;
+  controls.autoRotate = isAutoRotate;
+  controls.autoRotateSpeed = 1.25;
+  const btn = document.getElementById('btn-autorotate');
+  btn.classList.toggle('ring-1', isAutoRotate);
+  btn.classList.toggle('ring-amber-400', isAutoRotate);
+}
+
+function openCompareModal() {
+  closeMobileDrawer();
+  const m = document.getElementById('compare-modal');
+  m.classList.remove('hidden'); m.classList.add('flex');
+}
+function closeCompareModal() {
+  const m = document.getElementById('compare-modal');
+  m.classList.add('hidden'); m.classList.remove('flex');
+}
+function openInspector(info) {
+  closeMobileDrawer();
+  document.getElementById('insp-badge').textContent = info.badge;
+  document.getElementById('insp-title').textContent = info.title;
+  document.getElementById('insp-role').textContent = info.role;
+  document.getElementById('insp-pdu-addr').innerHTML = `<strong>PDU:</strong> ${info.pdu}<br><strong>Addressing:</strong> ${info.addr}`;
+  document.getElementById('insp-proto').textContent = info.protocols;
+  document.getElementById('insp-threats').textContent = info.threats;
+  document.getElementById('insp-defenses').textContent = info.defenses;
+  document.getElementById('insp-cli').textContent = info.cli;
+  document.getElementById('inspector-card').classList.remove('hidden');
+}
+function closeInspector() { document.getElementById('inspector-card').classList.add('hidden'); }
+
+function setDnsBeaconColor(hex) {
+  if (dnsBeacon) dnsBeacon.material.color.setHex(hex);
+  if (dnsBeaconLight) dnsBeaconLight.color.setHex(hex);
+}
+
+function resetLayerHighlights() {
+  for (let l = 1; l <= 7; l++) {
+    clientPlates[l].mesh.material.emissiveIntensity = 0.22; clientPlates[l].targetScale = 1.0;
+    serverPlates[l].mesh.material.emissiveIntensity = 0.22; serverPlates[l].targetScale = 1.0;
+  }
+}
+function highlightLayer(side, l) {
+  resetLayerHighlights();
+  const t = side === 'client' ? clientPlates[l] : serverPlates[l];
+  if (t) { t.mesh.material.emissiveIntensity = 1.35; t.targetScale = 1.12; }
+}
+function textToBinary(s) {
+  return s.slice(0, 12).split('').map(c => c.charCodeAt(0).toString(2).padStart(8, '0')).join(' ') + ' ...';
+}
+
+// ============================================================================
+// RESET ALL SIMULATIONS
+// ============================================================================
+function resetAllSimulations() {
+  // Mode 1
+  encapState.active = false; encapState.phase = 'idle';
+  packetGroup.visible = false;
+  routerRewriteSprite.visible = false;
+  document.getElementById('hud-hop-box').classList.add('hidden');
+  resetLayerHighlights();
+  document.getElementById('hud-pdu').textContent = 'PDU: Standby';
+  document.getElementById('hud-layer').textContent = 'Tap "Send 3D Packet" or tap any 3D object';
+  document.getElementById('hud-headers').innerHTML = '';
+
+  // Mode 2
+  fragState.active = false; fragState.phase = 'idle';
+  fragState.bigCube.visible = false;
+  fragState.burstRing.visible = false;
+  fragState.frags.forEach(f => f.mesh.visible = false);
+
+  // Mode 3
+  hsState.active = false; hsState.beamActive = false;
+  hsState.orb.visible = false;
+  hsState.beamLines.forEach(b => b.line.visible = false);
+  synFloodActive = false; synShieldActive = false;
+  shieldDome.visible = false;
+  attackBolts.forEach(b => scene.remove(b.mesh)); attackBolts = [];
+  legitBolts.forEach(b => scene.remove(b.mesh)); legitBolts = [];
+  setTcpBadge('tcp-client-state', 'CLOSED', 'text-slate-300 bg-slate-800');
+  setTcpBadge('tcp-server-state', 'LISTEN', 'text-cyan-300 bg-slate-800');
+
+  // Mode 4
+  arpSpoofActive = false; daiActive = false;
+  switchDaiRing.visible = false;
+  attackerBlockMesh.visible = false;
+  arpPackets.forEach(p => scene.remove(p.mesh)); arpPackets = [];
+  arpWaveRings.forEach(r => scene.remove(r.mesh)); arpWaveRings = [];
+
+  // Mode 5 Probes
+  cliProbes.forEach(p => scene.remove(p.mesh)); cliProbes = [];
+
+  setMobileStatus('Ready: 5 Labs', '#38bdf8');
+}
+
+// ============================================================================
+// MODE 1: ENCAPSULATION & HOP-BY-HOP MAC REWRITE
+// ============================================================================
+function startEncapsulationSim(autoClose = false) {
+  if (autoClose && window.innerWidth <= 900) closeMobileDrawer();
+  resetAllSimulations();
+
+  encapState.active = true;
+  encapState.phase = 'encap';
+  encapState.progress = 0;
+  encapState.proto = document.getElementById('proto-select').value;
+  encapState.msg = document.getElementById('msg-input').value || 'GET /university-portal HTTP/1.1';
+  encapState.flags = {};
+
+  packetGroup.visible = true;
+  packetGroup.position.set(POS.client.x, LAYER_Y_BASE + 6 * LAYER_Y_STEP, 0);
+  packetShells.core.visible = true;
+  packetShells.l4.visible = packetShells.l3.visible = packetShells.l2.visible = packetShells.fcs.visible = packetShells.orb.visible = false;
+
+  showToast('Sender Encapsulation (L7 → L1)', '#38bdf8');
+}
+
+function updateTelemetryHUD(layerNum, phaseLabel, proto, msg, hdrs) {
+  const info = OSI_LAYERS_INFO[layerNum];
+  const pduText = layerNum === 4 ? (proto === 'TCP' ? 'Segment (TCP)' : 'Datagram (UDP)') : info.pdu;
+  document.getElementById('hud-pdu').textContent = 'PDU: ' + pduText;
+  document.getElementById('hud-layer').textContent = `${phaseLabel} — L${layerNum} (${info.title})`;
+  setMobileStatus(`L${layerNum}: ${pduText}`, info.hex);
+
+  const hc = document.getElementById('hud-headers');
+  hc.innerHTML = '';
+  if (hdrs.l2) hc.innerHTML += `<span class="px-1.5 py-0.5 rounded bg-slate-600 text-cyan-200 text-[10px] font-bold">L2 MAC</span>`;
+  if (hdrs.l3) hc.innerHTML += `<span class="px-1.5 py-0.5 rounded bg-blue-600 text-white text-[10px] font-bold">L3 IPv4</span>`;
+  if (hdrs.l4) hc.innerHTML += `<span class="px-1.5 py-0.5 rounded bg-amber-600 text-white text-[10px] font-bold">L4 ${proto}</span>`;
+  hc.innerHTML += `<span class="px-1.5 py-0.5 rounded bg-teal-600 text-white text-[10px] font-bold">Data</span>`;
+  if (hdrs.l2) hc.innerHTML += `<span class="px-1.5 py-0.5 rounded bg-indigo-600 text-white text-[10px] font-bold">FCS</span>`;
+  document.getElementById('hud-bits').textContent = textToBinary(msg);
+}
+
+// ============================================================================
+// MODE 2: MTU FRAGMENTATION (3000B → 3 FRAGMENTS AT ROUTER → REASSEMBLE)
+// ============================================================================
+function startFragmentationSim(autoClose = false) {
+  if (autoClose && window.innerWidth <= 900) closeMobileDrawer();
+  resetAllSimulations();
+
+  fragState.active = true;
+  fragState.phase = 'toRouter';
+  fragState.progress = 0;
+  fragState.bigCube.visible = true;
+  fragState.bigCube.position.set(POS.client.x, 1.35, 0);
+  fragState.bigCube.scale.set(1, 1, 1);
+
+  ['frag-row-1', 'frag-row-2', 'frag-row-3'].forEach(id => {
+    document.getElementById(id).className = 'opacity-45 text-slate-300';
+  });
+  document.getElementById('frag-status').textContent = 'Sending 3000B IPv4 Packet from Client toward L3 Router (MTU 1500B)...';
+  setMobileStatus('MTU: Sending 3000B', '#f59e0b');
+  showToast('3000B Packet → Router (MTU 1500B)', '#f59e0b');
+}
+
+// ============================================================================
+// MODE 3: TCP 3-WAY HANDSHAKE & SYN FLOOD DEFENSE
+// ============================================================================
+function setTcpBadge(id, text, cls) {
+  const el = document.getElementById(id);
+  el.textContent = text;
+  el.className = 'mt-1 text-[10px] font-mono-code font-bold rounded-lg py-1 ' + cls;
+}
+
+function runTcpHandshake(autoClose = false) {
+  if (autoClose && window.innerWidth <= 900) closeMobileDrawer();
+  resetAllSimulations();
+
+  hsState.active = true; hsState.step = 1; hsState.progress = 0;
+  hsState.orb.visible = true;
+  hsState.orb.position.set(POS.client.x, 1.4, 0);
+  hsState.orb.material.color.setHex(0x3b82f6);
+
+  setTcpBadge('tcp-client-state', 'SYN_SENT', 'text-amber-300 bg-amber-950/60 border border-amber-500/40');
+  setTcpBadge('tcp-server-state', 'LISTEN', 'text-cyan-300 bg-slate-800');
+  document.getElementById('tcp-log').innerHTML = '<strong>Step 1 (SYN):</strong> Client sends Blue SYN (Seq=100) to Server...';
+  setMobileStatus('TCP: 1. SYN (Seq=100)', '#3b82f6');
+  showToast('1. SYN (Seq=100) Client → Server', '#3b82f6');
+}
+
+function startSynFlood(autoClose = false) {
+  if (autoClose && window.innerWidth <= 900) closeMobileDrawer();
+  resetAllSimulations();
+
+  synFloodActive = true; synShieldActive = false;
+  shieldDome.visible = false;
+
+  setTcpBadge('tcp-client-state', 'SPOOFED IPs', 'text-red-300 bg-red-950/70 border border-red-500/50');
+  setTcpBadge('tcp-server-state', 'BACKLOG FULL (DoS!)', 'text-red-300 bg-red-950/80 border border-red-500 animate-pulse');
+  document.getElementById('tcp-log').innerHTML = '<strong class="text-red-400">⚠ Layer-4 SYN Flood Active!</strong> Red Attacker floods Server with spoofed SYN bolts (no ACK). Backlog exhausted!';
+  setMobileStatus('⚠ SYN Flood (DoS!)', '#ef4444');
+  showToast('⚠ SYN FLOOD ATTACK — SERVER DoS!', '#ef4444');
+}
+
+function enableSynCookies(autoClose = false) {
+  if (autoClose && window.innerWidth <= 900) closeMobileDrawer();
+  if (!synFloodActive) startSynFlood(false);
+
+  synShieldActive = true;
+  shieldDome.visible = true;
+  setTcpBadge('tcp-server-state', 'PROTECTED (COOKIES)', 'text-emerald-300 bg-emerald-950/70 border border-emerald-500/50');
+  document.getElementById('tcp-log').innerHTML = '<strong class="text-emerald-400">🛡 SYN Cookies Shield Enabled!</strong> 3D barrier deflects spoofed red SYN bolts while allowing green legitimate packets through.';
+  setMobileStatus('🛡 SYN Cookies Active', '#22c55e');
+  showToast('🛡 SYN COOKIES SHIELD ACTIVE', '#22c55e');
+}
+
+// ============================================================================
+// MODE 4: L2 ARP SPOOFING (MITM) & DAI DEFENSE
+// ============================================================================
+function startArpSpoofing(autoClose = false) {
+  if (autoClose && window.innerWidth <= 900) closeMobileDrawer();
+  resetAllSimulations();
+
+  arpSpoofActive = true;
+  daiActive = false;
+  switchDaiRing.visible = false;
+  attackerBlockMesh.visible = false;
+
+  document.getElementById('arp-log').innerHTML = '<strong class="text-red-400">⚠ ARP Spoofing (MITM) Active!</strong> Attacker poisons ARP cache. Client packets now visibly divert into the Red Attacker Laptop before reaching the Router!';
+  setMobileStatus('⚠ ARP MITM Intercept', '#ef4444');
+  showToast('⚠ ARP SPOOFING: Traffic Diverted to Attacker!', '#ef4444');
+}
+
+function enableDaiDefense(autoClose = false) {
+  if (autoClose && window.innerWidth <= 900) closeMobileDrawer();
+  if (!arpSpoofActive) resetAllSimulations();
+
+  arpSpoofActive = false;
+  daiActive = true;
+  switchDaiRing.visible = true;
+  attackerBlockMesh.visible = true;
+
+  document.getElementById('arp-log').innerHTML = '<strong class="text-cyan-300">🛡 DAI & Port Security Active!</strong> Switch drops forged ARP replies, blocks the Attacker port, and restores clean direct green traffic (Client → Switch → Router → Server).';
+  setMobileStatus('🛡 DAI Secured LAN', '#06b6d4');
+  showToast('🛡 DAI ENABLED: Attacker Blocked, LAN Restored!', '#06b6d4');
+}
+
+// ============================================================================
+// MODE 5: CAMPUS OUTAGE TROUBLESHOOTING LAB (CLI)
+// ============================================================================
+function initOutageScenario() {
+  resetAllSimulations();
+  outageActive = true;
+  dnsFixed = false;
+  clientAlertSprite.visible = true;
+  setDnsBeaconColor(0xef4444);
+
+  document.getElementById('outage-banner').className = 'bg-red-950/60 border border-red-500/50 rounded-xl px-2.5 py-1.5 text-[11px] text-red-200 font-semibold flex items-center justify-between';
+  document.getElementById('outage-banner').innerHTML = '<span>⚠ Incident: portal.university.edu timeout</span><button onclick="initOutageScenario()" class="text-[10px] underline text-red-300">Restart</button>';
+
+  for (let i = 1; i <= 4; i++) {
+    const s = document.getElementById('cli-st-' + i);
+    s.textContent = 'Run ▶'; s.className = 'text-[10px] text-slate-400';
+  }
+  document.getElementById('cli-st-5').textContent = 'Apply 🛡';
+
+  document.getElementById('cli-terminal').innerHTML =
+    `<div>C:\\Users\\Ali> # Campus Lab Outage Active</div>` +
+    `<div class="text-red-400">ERR_CONNECTION_TIMED_OUT: portal.university.edu</div>` +
+    `<div class="text-slate-400">Run L1 → L7 diagnostic commands...</div>`;
+  setMobileStatus('⚠ Outage: Run CLI', '#ef4444');
+}
+
+function appendTerm(html) {
+  const t = document.getElementById('cli-terminal');
+  t.innerHTML += html;
+  t.scrollTop = t.scrollHeight;
+}
+
+function spawnCliProbe(points, colorHex, speedMul = 1.0, onDone = null) {
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.34, 14, 14), new THREE.MeshBasicMaterial({ color: colorHex }));
+  mesh.position.copy(points[0]);
+  scene.add(mesh);
+  cliProbes.push({ mesh, points, segIdx: 0, t: 0, speed: 1.7 * speedMul, onDone });
+}
+
+function runCliStep(step, autoClose = false) {
+  if (autoClose && window.innerWidth <= 900) closeMobileDrawer();
+  if (!outageActive) initOutageScenario();
+
+  if (step === 1) {
+    // L1: Check Cable LEDs
+    clientLinkLed.scale.set(2.2, 2.2, 2.2);
+    setTimeout(() => clientLinkLed.scale.set(1, 1, 1), 1600);
+    document.getElementById('cli-st-1').textContent = 'PASS ✓';
+    document.getElementById('cli-st-1').className = 'text-[10px] text-emerald-400 font-bold';
+    appendTerm(`<div class="text-cyan-300">&gt; ip link show eth0</div><div class="text-emerald-400">PASS: Physical Link UP (1000Mb/s Full-Duplex)</div>`);
+    setMobileStatus('L1 PASS: Link UP', '#22c55e');
+    showToast('L1 PASS: Physical Cable LED Green', '#22c55e');
+  } else if (step === 2) {
+    // L2: arp -a
+    spawnCliProbe([
+      new THREE.Vector3(POS.client.x, 0.85, 0),
+      new THREE.Vector3(POS.switch.x, 0.85, 0),
+      new THREE.Vector3(POS.client.x, 0.85, 0)
+    ], 0x38bdf8, 1.2);
+    document.getElementById('cli-st-2').textContent = 'PASS ✓';
+    document.getElementById('cli-st-2').className = 'text-[10px] text-emerald-400 font-bold';
+    appendTerm(`<div class="text-cyan-300">&gt; arp -a</div><div class="text-emerald-400">PASS: Gateway 192.168.1.1 → MAC 00:1A:2B:3C:4D:5E</div>`);
+    setMobileStatus('L2 PASS: MAC OK', '#38bdf8');
+    showToast('L2 PASS: Gateway MAC Resolved', '#38bdf8');
+  } else if (step === 3) {
+    // L3: ping 8.8.8.8
+    spawnCliProbe([
+      new THREE.Vector3(POS.client.x, 0.95, 0),
+      new THREE.Vector3(POS.router.x, 0.95, 0),
+      new THREE.Vector3(POS.firewall.x, 0.95, 0),
+      new THREE.Vector3(POS.router.x, 0.95, 0),
+      new THREE.Vector3(POS.client.x, 0.95, 0)
+    ], 0x22c55e, 1.3);
+    document.getElementById('cli-st-3').textContent = 'PASS ✓';
+    document.getElementById('cli-st-3').className = 'text-[10px] text-emerald-400 font-bold';
+    appendTerm(`<div class="text-cyan-300">&gt; ping 8.8.8.8</div><div class="text-emerald-400">PASS: Reply from 8.8.8.8 time=24ms TTL=117 (IP & Routing OK)</div>`);
+    setMobileStatus('L3 PASS: 24ms OK', '#22c55e');
+    showToast('L3 PASS: ping 8.8.8.8 (24ms) — Routing OK', '#22c55e');
+  } else if (step === 4) {
+    // L7: nslookup portal.university.edu
+    setDnsBeaconColor(0xef4444);
+    spawnCliProbe([
+      new THREE.Vector3(POS.client.x, 1.0, 0),
+      new THREE.Vector3(POS.router.x, 1.0, 0),
+      new THREE.Vector3(POS.dns.x, 2.5, POS.dns.z)
+    ], 0xef4444, 1.1);
+    document.getElementById('cli-st-4').textContent = 'FAIL ✕';
+    document.getElementById('cli-st-4').className = 'text-[10px] text-red-400 font-bold';
+    appendTerm(`<div class="text-amber-300">&gt; nslookup portal.university.edu</div><div class="text-red-400">FAIL: Local DNS Timed Out! Root Cause Isolated at Layer 7.</div>`);
+    setMobileStatus('L7 FAIL: DNS Down!', '#ef4444');
+    showToast('L7 FAIL: Local DNS Timeout — Root Cause Found!', '#ef4444');
+  } else if (step === 5) {
+    // Fix DNS to 8.8.8.8
+    dnsFixed = true;
+    setDnsBeaconColor(0x22c55e);
+    clientAlertSprite.visible = false;
+    spawnCliProbe([
+      new THREE.Vector3(POS.client.x, 1.05, 0),
+      new THREE.Vector3(POS.router.x, 1.05, 0),
+      new THREE.Vector3(POS.dns.x, 2.5, POS.dns.z),
+      new THREE.Vector3(POS.router.x, 1.05, 0),
+      new THREE.Vector3(POS.server.x, 1.05, 0)
+    ], 0x22c55e, 1.35);
+
+    document.getElementById('cli-st-5').textContent = 'RESOLVED ✓';
+    document.getElementById('outage-banner').className = 'bg-emerald-950/60 border border-emerald-500/50 rounded-xl px-2.5 py-1.5 text-[11px] text-emerald-200 font-semibold flex items-center justify-between';
+    document.getElementById('outage-banner').innerHTML = '<span>✓ Resolved: portal.university.edu (200 OK)</span><button onclick="initOutageScenario()" class="text-[10px] underline text-emerald-300">Replay</button>';
+    appendTerm(`<div class="text-cyan-300">&gt; set dns 8.8.8.8 &amp;&amp; curl portal.university.edu</div><div class="text-emerald-400 font-bold">RESOLVED: 93.184.216.34 → HTTP/1.1 200 OK!</div>`);
+    setMobileStatus('✓ Outage Resolved!', '#22c55e');
+    showToast('✓ DNS FIXED — portal.university.edu LOADED!', '#22c55e');
+  }
+}
+
+// ============================================================================
+// RAYCAST CLICK / TAP INSPECTOR
+// ============================================================================
+let pDown = { x: 0, y: 0 };
+function onPointerDown(e) { pDown = { x: e.clientX, y: e.clientY }; }
+function onPointerUp(e) {
+  if (Math.hypot(e.clientX - pDown.x, e.clientY - pDown.y) > 7) return;
+  const rect = renderer.domElement.getBoundingClientRect();
+  pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+  pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+  raycaster.setFromCamera(pointer, camera);
+  const hits = raycaster.intersectObjects(interactables, false);
+  if (hits.length > 0) {
+    const { interactType, interactKey } = hits[0].object.userData;
+    if (interactType === 'layer') {
+      highlightLayer('client', interactKey);
+      serverPlates[interactKey].mesh.material.emissiveIntensity = 1.35;
+      serverPlates[interactKey].targetScale = 1.12;
+      openInspector(OSI_LAYERS_INFO[interactKey]);
+    } else if (interactType === 'device') {
+      openInspector(DEVICES_INFO[interactKey]);
+    }
+  }
+}
+
+// ============================================================================
+// MAIN ANIMATION LOOP
+// ============================================================================
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const elapsed = clock.getElapsedTime();
+
+  // Smooth Camera Lerp
+  if (camTargetPos && camTargetLook) {
+    camera.position.lerp(camTargetPos, 0.075);
+    controls.target.lerp(camTargetLook, 0.075);
+    if (camera.position.distanceTo(camTargetPos) < 0.15) { camTargetPos = null; camTargetLook = null; }
+  }
+  controls.update();
+
+  // 1. Hardware Idle & Status Animations
+  if (routerHalo) routerHalo.rotation.z += dt * 1.45;
+  if (firewallBarrier) firewallBarrier.material.emissiveIntensity = 0.35 + Math.sin(elapsed * 3.2) * 0.18;
+  if (attackerPulseOrb) {
+    attackerPulseOrb.rotation.y += dt * 2.2;
+    const pulse = (synFloodActive || arpSpoofActive) ? 1.35 + Math.sin(elapsed * 12) * 0.3 : 1.0 + Math.sin(elapsed * 3) * 0.12;
+    attackerPulseOrb.scale.setScalar(pulse);
+  }
+  if (switchDaiRing && switchDaiRing.visible) switchDaiRing.rotation.z += dt * 1.6;
+  if (dnsBeacon && outageActive && !dnsFixed) {
+    const s = 1.0 + Math.sin(elapsed * 10) * 0.25;
+    dnsBeacon.scale.setScalar(s);
+  } else if (dnsBeacon) {
+    dnsBeacon.scale.setScalar(1.0);
+  }
+
+  switchLeds.forEach(item => { item.mesh.visible = Math.sin(elapsed * 5 + item.phase) > -0.3; });
+  serverLeds.forEach(item => {
+    if (synFloodActive && !synShieldActive) {
+      item.mesh.material.color.setHex(0xef4444);
+      item.mesh.visible = Math.sin(elapsed * 16 + item.phase) > 0;
+    } else {
+      item.mesh.material.color.setHex(0x22c55e);
+      item.mesh.visible = Math.sin(elapsed * 4 + item.phase) > -0.4;
+    }
+  });
+
+  for (let l = 1; l <= 7; l++) {
+    [clientPlates[l], serverPlates[l]].forEach(p => {
+      const s = THREE.MathUtils.lerp(p.mesh.scale.x, p.targetScale, 0.12);
+      p.mesh.scale.set(s, 1, s);
+    });
+  }
+
+  // 2. Electromagnetic Waves & Energy Rings on Backbone
+  const highAct = encapState.phase === 'transit' || fragState.active || hsState.active || hsState.beamActive;
+  cableWaveLines.forEach(w => {
+    const posAttr = w.line.geometry.attributes.position;
+    const amp = highAct ? 0.38 : 0.15;
+    const spd = highAct ? 10.5 * simSpeed : 4.2;
+    for (let i = 0; i <= w.segs; i++) {
+      const ratio = i / w.segs;
+      const x = THREE.MathUtils.lerp(POS.client.x, POS.server.x, ratio);
+      const yW = Math.sin(ratio * Math.PI * 14 - elapsed * spd + w.offset) * amp;
+      const zW = Math.cos(ratio * Math.PI * 14 - elapsed * spd + w.offset) * (amp * 0.6);
+      posAttr.setXYZ(i, x, 0.5 + yW, zW);
+    }
+    posAttr.needsUpdate = true;
+  });
+
+  energyRings.forEach(r => {
+    r.t = (r.t + dt * (highAct ? 0.44 * simSpeed : 0.17)) % 1;
+    r.mesh.position.set(THREE.MathUtils.lerp(POS.client.x, POS.server.x, r.t), 0.5, 0);
+    r.mesh.material.opacity = (highAct ? 0.8 : 0.35) * Math.sin(r.t * Math.PI);
+  });
+
+  // 3. MODE 1: ENCAPSULATION & MAC REWRITE
+  if (encapState.active) {
+    packetGroup.rotation.y += dt * 1.4;
+    packetShells.fcs.rotation.z += dt * 2.5;
+
+    if (encapState.phase === 'encap') {
+      encapState.progress += dt * 0.25 * simSpeed;
+      const t = Math.min(encapState.progress, 1);
+      packetGroup.position.set(POS.client.x, THREE.MathUtils.lerp(LAYER_Y_BASE + 6 * LAYER_Y_STEP, LAYER_Y_BASE, t), 0);
+      const curL = Math.max(1, Math.min(7, Math.round(7 - t * 6)));
+      highlightLayer('client', curL);
+      const hasL4 = curL <= 4, hasL3 = curL <= 3, hasL2 = curL <= 2;
+      packetShells.l4.visible = hasL4; packetShells.l3.visible = hasL3;
+      packetShells.l2.visible = packetShells.fcs.visible = hasL2;
+      updateTelemetryHUD(curL, 'Encapsulating', encapState.proto, encapState.msg, { l4: hasL4, l3: hasL3, l2: hasL2 });
+
+      if (t >= 1) {
+        encapState.phase = 'transit'; encapState.progress = 0;
+        packetShells.core.visible = packetShells.l4.visible = packetShells.l3.visible = packetShells.l2.visible = packetShells.fcs.visible = false;
+        packetShells.orb.visible = true;
+        packetGroup.position.set(POS.client.x, 0.5, 0);
+        showToast('L1 Physical Signals Traveling on Fiber', '#8b5cf6');
+      }
+    } else if (encapState.phase === 'transit') {
+      encapState.progress += dt * 0.26 * simSpeed;
+      const t = Math.min(encapState.progress, 1);
+      const curX = THREE.MathUtils.lerp(POS.client.x, POS.server.x, t);
+      packetGroup.position.set(curX, 0.5 + Math.sin(t * Math.PI * 10) * 0.22, 0);
+      updateTelemetryHUD(1, 'In Transit (Fiber)', encapState.proto, encapState.msg, { l4: true, l3: true, l2: true });
+
+      if (curX >= POS.switch.x && !encapState.flags.sw) { encapState.flags.sw = true; showToast('Switch: L2 MAC Forwarding', '#6366f1'); }
+      if (curX >= POS.router.x && !encapState.flags.rt) {
+        encapState.flags.rt = true;
+        routerRewriteSprite.visible = true;
+        document.getElementById('hud-hop-box').classList.remove('hidden');
+        showToast('Router: L2 MAC Rewritten | L3 IP Unchanged!', '#3b82f6');
+      }
+      if (curX >= POS.firewall.x && !encapState.flags.fw) { encapState.flags.fw = true; showToast('Firewall: Stateful Rules Allowed', '#f59e0b'); }
+
+      if (t >= 1) {
+        encapState.phase = 'decap'; encapState.progress = 0;
+        packetShells.orb.visible = false;
+        packetShells.core.visible = packetShells.l4.visible = packetShells.l3.visible = packetShells.l2.visible = packetShells.fcs.visible = true;
+        packetGroup.position.set(POS.server.x, LAYER_Y_BASE, 0);
+        showToast('Server Decapsulation (L1 → L7)', '#10b981');
+      }
+    } else if (encapState.phase === 'decap') {
+      encapState.progress += dt * 0.25 * simSpeed;
+      const t = Math.min(encapState.progress, 1);
+      packetGroup.position.set(POS.server.x, THREE.MathUtils.lerp(LAYER_Y_BASE, LAYER_Y_BASE + 6 * LAYER_Y_STEP, t), 0);
+      const curL = Math.max(1, Math.min(7, Math.round(1 + t * 6)));
+      highlightLayer('server', curL);
+      const hasL2 = curL <= 2, hasL3 = curL <= 3, hasL4 = curL <= 4;
+      packetShells.l2.visible = packetShells.fcs.visible = hasL2;
+      packetShells.l3.visible = hasL3; packetShells.l4.visible = hasL4;
+      updateTelemetryHUD(curL, 'Decapsulating', encapState.proto, encapState.msg, { l4: hasL4, l3: hasL3, l2: hasL2 });
+
+      if (t >= 1) {
+        encapState.active = false; encapState.phase = 'done';
+        setMobileStatus('✓ Delivered to L7', '#22c55e');
+        showToast('✓ Delivered to Server Layer 7!', '#22c55e');
+      }
+    }
+  }
+
+  // 4. MODE 2: MTU FRAGMENTATION & REASSEMBLY
+  if (fragState.active) {
+    if (fragState.phase === 'toRouter') {
+      fragState.progress += dt * 0.42 * simSpeed;
+      const t = Math.min(fragState.progress, 1);
+      fragState.bigCube.position.set(THREE.MathUtils.lerp(POS.client.x, POS.router.x, t), 1.35 + Math.sin(t * Math.PI) * 0.6, 0);
+      fragState.bigCube.rotation.y += dt * 1.5;
+
+      if (t >= 1) {
+        fragState.phase = 'fragments';
+        fragState.progress = 0;
+        fragState.bigCube.visible = false;
+        fragState.burstRing.visible = true;
+        fragState.burstRing.scale.setScalar(1);
+        fragState.frags.forEach(f => { f.mesh.visible = true; f.mesh.position.set(POS.router.x, 1.35, 0); });
+        ['frag-row-1', 'frag-row-2', 'frag-row-3'].forEach(id => {
+          document.getElementById(id).className = 'text-cyan-300 font-bold';
+        });
+        document.getElementById('frag-status').textContent = 'Router MTU (1500B) exceeded! Split into 3 IPv4 Fragments traveling to Server...';
+        setMobileStatus('MTU: Split → 3 Frags', '#38bdf8');
+        showToast('Router MTU 1500B: Split into 3 IPv4 Fragments!', '#fbbf24');
+      }
+    } else if (fragState.phase === 'fragments') {
+      fragState.progress += dt * 0.36 * simSpeed;
+      // Animate burst ring fade
+      if (fragState.burstRing.visible) {
+        fragState.burstRing.scale.addScalar(dt * 4.5);
+        fragState.burstRing.material.opacity = Math.max(0, 1 - fragState.progress * 2.5);
+        if (fragState.burstRing.material.opacity <= 0.02) fragState.burstRing.visible = false;
+      }
+
+      let allDone = true;
+      fragState.frags.forEach((f, idx) => {
+        const localT = Math.max(0, Math.min(1, (fragState.progress - f.delay) * 1.45));
+        if (localT < 1) allDone = false;
+        const x = THREE.MathUtils.lerp(POS.router.x, POS.server.x, localT);
+        const yOff = (idx - 1) * 0.55 * Math.sin(localT * Math.PI);
+        f.mesh.position.set(x, 1.2 + yOff, (idx - 1) * 0.45 * Math.sin(localT * Math.PI));
+        f.mesh.rotation.y += dt * 2.4;
+      });
+
+      if (allDone) {
+        fragState.phase = 'reassembled';
+        fragState.frags.forEach(f => f.mesh.visible = false);
+        fragState.bigCube.visible = true;
+        fragState.bigCube.position.set(POS.server.x, 1.65, 0);
+        fragState.active = false;
+        document.getElementById('frag-status').innerHTML = '<strong class="text-emerald-400">✓ Reassembled at Host B!</strong> All 3 fragments merged back into the original 3000B packet.';
+        setMobileStatus('✓ 3000B Reassembled', '#22c55e');
+        showToast('✓ Server Reassembled 3000B Packet!', '#22c55e');
+      }
+    }
+  }
+
+  // 5. MODE 3: TCP 3-WAY HANDSHAKE & SYN FLOOD
+  if (hsState.active) {
+    hsState.progress += dt * 0.52 * simSpeed;
+    const t = Math.min(hsState.progress, 1);
+    if (hsState.step === 1) {
+      hsState.orb.position.set(THREE.MathUtils.lerp(POS.client.x, POS.server.x, t), 1.4 + Math.sin(t * Math.PI) * 1.5, 0);
+      if (t >= 1) {
+        hsState.step = 2; hsState.progress = 0; hsState.orb.material.color.setHex(0xf59e0b);
+        setTcpBadge('tcp-server-state', 'SYN_RCVD', 'text-amber-300 bg-amber-950/60 border border-amber-500/40');
+        document.getElementById('tcp-log').innerHTML = '<strong>Step 2 (SYN-ACK):</strong> Server replies with Amber SYN-ACK (Seq=300, Ack=101)...';
+        setMobileStatus('TCP: 2. SYN-ACK', '#f59e0b');
+        showToast('2. SYN-ACK (Server → Client)', '#f59e0b');
+      }
+    } else if (hsState.step === 2) {
+      hsState.orb.position.set(THREE.MathUtils.lerp(POS.server.x, POS.client.x, t), 1.4 + Math.sin(t * Math.PI) * 1.5, 0);
+      if (t >= 1) {
+        hsState.step = 3; hsState.progress = 0; hsState.orb.material.color.setHex(0x22c55e);
+        document.getElementById('tcp-log').innerHTML = '<strong>Step 3 (ACK):</strong> Client sends Green ACK (Seq=101, Ack=301)...';
+        setMobileStatus('TCP: 3. ACK Sent', '#22c55e');
+        showToast('3. ACK (Client → Server)', '#22c55e');
+      }
+    } else if (hsState.step === 3) {
+      hsState.orb.position.set(THREE.MathUtils.lerp(POS.client.x, POS.server.x, t), 1.4 + Math.sin(t * Math.PI) * 1.5, 0);
+      if (t >= 1) {
+        hsState.active = false; hsState.beamActive = true; hsState.orb.visible = false;
+        hsState.beamLines.forEach(b => b.line.visible = true);
+        setTcpBadge('tcp-client-state', 'ESTABLISHED', 'text-emerald-300 bg-emerald-950/70 border border-emerald-500/50');
+        setTcpBadge('tcp-server-state', 'ESTABLISHED', 'text-emerald-300 bg-emerald-950/70 border border-emerald-500/50');
+        document.getElementById('tcp-log').innerHTML = '<strong class="text-emerald-400">✓ Connection ESTABLISHED!</strong> Full-duplex TCP session active.';
+        setMobileStatus('✓ TCP ESTABLISHED', '#22c55e');
+        showToast('✓ TCP CONNECTION ESTABLISHED!', '#22c55e');
+      }
+    }
+  }
+
+  if (hsState.beamActive) {
+    hsState.beamLines.forEach((b, idx) => {
+      const posAttr = b.line.geometry.attributes.position;
+      for (let i = 0; i <= b.segs; i++) {
+        const ratio = i / b.segs;
+        const x = THREE.MathUtils.lerp(POS.client.x, POS.server.x, ratio);
+        const y = 1.5 + Math.sin(ratio * Math.PI * 9 - elapsed * 8.5 * b.dir + idx * Math.PI) * 0.4;
+        const z = Math.cos(ratio * Math.PI * 9 - elapsed * 8.5 * b.dir) * 0.3;
+        posAttr.setXYZ(i, x, y, z);
+      }
+      posAttr.needsUpdate = true;
+    });
+  }
+
+  if (synFloodActive) {
+    if (synShieldActive && shieldDome) {
+      shieldDome.rotation.y += dt * 0.7;
+      shieldDome.material.opacity = 0.18 + Math.sin(elapsed * 4) * 0.06;
+    }
+    synTimer += dt;
+    if (synTimer > 0.09) {
+      synTimer = 0;
+      const src = new THREE.Vector3(POS.attacker.x, 1.85, POS.attacker.z);
+      const tgt = new THREE.Vector3(POS.server.x, 1.3 + (Math.random() - 0.5) * 1.1, (Math.random() - 0.5) * 0.9);
+      const dir = new THREE.Vector3().subVectors(tgt, src).normalize();
+      const bolt = new THREE.Mesh(new THREE.SphereGeometry(0.21, 8, 8), new THREE.MeshBasicMaterial({ color: 0xff2a2a }));
+      bolt.position.copy(src);
+      scene.add(bolt);
+      attackBolts.push({ mesh: bolt, vel: dir.multiplyScalar(18), bounced: false, life: 2.6 });
+    }
+    const domeCenter = new THREE.Vector3(POS.server.x, 1.6, 0);
+    for (let i = attackBolts.length - 1; i >= 0; i--) {
+      const b = attackBolts[i];
+      b.mesh.position.addScaledVector(b.vel, dt);
+      b.life -= dt;
+      const d = b.mesh.position.distanceTo(domeCenter);
+      if (synShieldActive && !b.bounced && d < 3.35) {
+        const n = new THREE.Vector3().subVectors(b.mesh.position, domeCenter).normalize();
+        b.vel.reflect(n).multiplyScalar(0.85);
+        b.vel.y += 3.8;
+        b.bounced = true;
+        b.mesh.material.color.setHex(0xfbbf24);
+        b.life = 0.5;
+      } else if (!synShieldActive && d < 1.2) {
+        scene.remove(b.mesh); attackBolts.splice(i, 1); continue;
+      }
+      if (b.life <= 0) { scene.remove(b.mesh); attackBolts.splice(i, 1); }
+    }
+    if (synShieldActive) {
+      legitTimer += dt;
+      if (legitTimer > 0.65) {
+        legitTimer = 0;
+        const g = new THREE.Mesh(new THREE.SphereGeometry(0.25, 10, 10), new THREE.MeshBasicMaterial({ color: 0x22c55e }));
+        g.position.set(POS.client.x, 0.72, 0);
+        scene.add(g);
+        legitBolts.push({ mesh: g, x: POS.client.x });
+      }
+    }
+    for (let i = legitBolts.length - 1; i >= 0; i--) {
+      const lp = legitBolts[i];
+      lp.x += dt * 11.5;
+      lp.mesh.position.set(lp.x, 0.72 + Math.sin(lp.x * 0.8) * 0.2, 0);
+      if (lp.x >= POS.server.x) { scene.remove(lp.mesh); legitBolts.splice(i, 1); }
+    }
+  }
+
+  // 6. MODE 4: ARP SPOOFING (MITM) & DAI TRAFFIC
+  if (arpSpoofActive || daiActive) {
+    // Emit poisoned ARP rings when spoofing
+    if (arpSpoofActive) {
+      arpWaveTimer += dt;
+      if (arpWaveTimer > 0.85) {
+        arpWaveTimer = 0;
+        const ring = new THREE.Mesh(new THREE.RingGeometry(0.35, 0.55, 24), new THREE.MeshBasicMaterial({ color: 0xef4444, side: THREE.DoubleSide, transparent: true, opacity: 0.9 }));
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.set(POS.attacker.x, 0.45, POS.attacker.z);
+        scene.add(ring);
+        arpWaveRings.push({ mesh: ring, s: 1 });
+      }
+    }
+    for (let i = arpWaveRings.length - 1; i >= 0; i--) {
+      const r = arpWaveRings[i];
+      r.s += dt * 5.2;
+      r.mesh.scale.setScalar(r.s);
+      r.mesh.material.opacity = Math.max(0, 1 - (r.s - 1) / 8);
+      if (r.mesh.material.opacity <= 0.02) { scene.remove(r.mesh); arpWaveRings.splice(i, 1); }
+    }
+
+    // Spawn Client packets: Diverted to Attacker if ARP Spoof active, clean direct green if DAI active
+    arpSpawnTimer += dt;
+    if (arpSpawnTimer > 0.75) {
+      arpSpawnTimer = 0;
+      const pts = arpSpoofActive
+        ? [
+            new THREE.Vector3(POS.client.x, 0.85, 0),
+            new THREE.Vector3(POS.switch.x, 0.85, 0),
+            new THREE.Vector3(POS.attacker.x, 1.0, POS.attacker.z), // Intercepted!
+            new THREE.Vector3(POS.switch.x, 0.85, 0),
+            new THREE.Vector3(POS.router.x, 0.85, 0),
+            new THREE.Vector3(POS.server.x, 0.85, 0)
+          ]
+        : [
+            new THREE.Vector3(POS.client.x, 0.85, 0),
+            new THREE.Vector3(POS.switch.x, 0.85, 0),
+            new THREE.Vector3(POS.router.x, 0.85, 0),
+            new THREE.Vector3(POS.server.x, 0.85, 0)
+          ];
+      const mesh = new THREE.Mesh(
+        new THREE.BoxGeometry(0.42, 0.42, 0.42),
+        new THREE.MeshBasicMaterial({ color: arpSpoofActive ? 0xf59e0b : 0x22c55e })
+      );
+      mesh.position.copy(pts[0]);
+      scene.add(mesh);
+      arpPackets.push({ mesh, pts, idx: 0, t: 0, spoofed: arpSpoofActive });
+    }
+    for (let i = arpPackets.length - 1; i >= 0; i--) {
+      const p = arpPackets[i];
+      p.t += dt * 1.9;
+      if (p.t >= 1) {
+        p.t = 0; p.idx++;
+        if (p.spoofed && p.idx === 2) p.mesh.material.color.setHex(0xef4444); // Turns red upon interception
+        if (p.idx >= p.pts.length - 1) { scene.remove(p.mesh); arpPackets.splice(i, 1); continue; }
+      }
+      p.mesh.position.lerpVectors(p.pts[p.idx], p.pts[p.idx + 1], p.t);
+      p.mesh.rotation.y += dt * 3;
+    }
+  }
+
+  // 7. MODE 5: CLI DIAGNOSTIC PROBES
+  for (let i = cliProbes.length - 1; i >= 0; i--) {
+    const pr = cliProbes[i];
+    pr.t += dt * pr.speed;
+    if (pr.t >= 1) {
+      pr.t = 0; pr.segIdx++;
+      if (pr.segIdx >= pr.points.length - 1) {
+        scene.remove(pr.mesh);
+        if (pr.onDone) pr.onDone();
+        cliProbes.splice(i, 1);
+        continue;
+      }
+    }
+    pr.mesh.position.lerpVectors(pr.points[pr.segIdx], pr.points[pr.segIdx + 1], pr.t);
+  }
+
+  renderer.render(scene, camera);
+}
+
+window.onload = function () {
+  initScene();
+};
+</script>
+</body>
+</html>
